@@ -1,0 +1,675 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CardOffset, DisplayMode, PositionRecord } from '../types/org';
+
+interface OrgChartCanvasProps {
+  displayMode: DisplayMode;
+  focusDepartment: string;
+  departments: string[];
+  allActiveCountInDept: number;
+  onChangeFocusDepartment: (dept: string) => void;
+  onExitDeptFocus: () => void;
+  filteredPositions: PositionRecord[];
+  collapsedIds: Set<string>;
+  onToggleCollapse: (posId: string) => void;
+  cardOffsets: Record<string, CardOffset>;
+  onUpdateCardOffset: (posId: string, offset: CardOffset) => void;
+  onResetLayout: () => void;
+  onDropReparent: (draggedId: string, targetId: string) => void;
+  onEditPosition: (posId: string) => void;
+  onOpenDepartmentTree: (deptName: string) => void;
+  getPersonName: (personId: string | null) => string | null;
+  getPersonPositions: (personId: string) => PositionRecord[];
+  resetSignal: number;
+}
+
+interface EdgePair {
+  parentId: string;
+  childId: string;
+}
+
+interface SvgCurve {
+  id: string;
+  d: string;
+}
+
+export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
+  displayMode,
+  focusDepartment,
+  departments,
+  allActiveCountInDept,
+  onChangeFocusDepartment,
+  onExitDeptFocus,
+  filteredPositions,
+  collapsedIds,
+  onToggleCollapse,
+  cardOffsets,
+  onUpdateCardOffset,
+  onResetLayout,
+  onDropReparent,
+  onEditPosition,
+  onOpenDepartmentTree,
+  getPersonName,
+  getPersonPositions,
+  resetSignal,
+}) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const treeRootRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
+  const [curves, setCurves] = useState<SvgCurve[]>([]);
+
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const cardOffsetsRef = useRef(cardOffsets);
+  cardOffsetsRef.current = cardOffsets;
+
+  // Build tree structure and edge list
+  const { roots, childrenMap, edges } = useMemo(() => {
+    const visibleIds = new Set(filteredPositions.map((p) => p.id));
+    const map = new Map<string, PositionRecord[]>();
+    filteredPositions.forEach((p) => {
+      const pid = p.parentPositionId && visibleIds.has(p.parentPositionId) ? p.parentPositionId : '__ROOT__';
+      const arr = map.get(pid) || [];
+      arr.push(p);
+      map.set(pid, arr);
+    });
+
+    const edgeList: EdgePair[] = [];
+    const collectEdges = (pos: PositionRecord) => {
+      const children = map.get(pos.id) || [];
+      if (children.length > 0 && !collapsedIds.has(pos.id)) {
+        children.forEach((child) => {
+          edgeList.push({ parentId: pos.id, childId: child.id });
+          collectEdges(child);
+        });
+      }
+    };
+    const rootNodes = map.get('__ROOT__') || [];
+    rootNodes.forEach(collectEdges);
+
+    return { roots: rootNodes, childrenMap: map, edges: edgeList };
+  }, [filteredPositions, collapsedIds]);
+
+  const computeConnectors = useCallback(() => {
+    const stage = stageRef.current;
+    const treeRoot = treeRootRef.current;
+    if (!stage || !treeRoot) return;
+    const stageRect = stage.getBoundingClientRect();
+    const scale = zoomRef.current || 1;
+
+    setSvgSize({
+      width: treeRoot.offsetWidth + 96,
+      height: treeRoot.offsetHeight + 96,
+    });
+
+    const nextCurves: SvgCurve[] = [];
+    edges.forEach(({ parentId, childId }) => {
+      const parentEl = cardRefs.current.get(parentId);
+      const childEl = cardRefs.current.get(childId);
+      if (!parentEl || !childEl) return;
+
+      const pRect = parentEl.getBoundingClientRect();
+      const cRect = childEl.getBoundingClientRect();
+
+      const startX = (pRect.left + pRect.width / 2 - stageRect.left) / scale;
+      const startY = (pRect.bottom - stageRect.top) / scale;
+      const endX = (cRect.left + cRect.width / 2 - stageRect.left) / scale;
+      const endY = (cRect.top - stageRect.top) / scale;
+      const midY = (startY + endY) / 2;
+
+      nextCurves.push({
+        id: `${parentId}->${childId}`,
+        d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
+      });
+    });
+
+    setCurves(nextCurves);
+  }, [edges]);
+
+  useLayoutEffect(() => {
+    const raf = requestAnimationFrame(computeConnectors);
+    return () => cancelAnimationFrame(raf);
+  }, [computeConnectors, cardOffsets, zoom, filteredPositions, collapsedIds]);
+
+  useEffect(() => {
+    const handleResize = () => computeConnectors();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [computeConnectors]);
+
+  const fitToScreen = useCallback(() => {
+    const viewport = viewportRef.current;
+    const treeRoot = treeRootRef.current;
+    if (!viewport || !treeRoot) return;
+    const contentWidth = treeRoot.offsetWidth + 96;
+    const contentHeight = treeRoot.offsetHeight + 96;
+    if (contentWidth === 0 || contentHeight === 0) return;
+    const vw = viewport.clientWidth - 48;
+    const vh = viewport.clientHeight - 48;
+    const scaleX = vw / contentWidth;
+    const scaleY = vh / contentHeight;
+    const nextZoom = Math.max(0.35, Math.min(1, Math.min(scaleX, scaleY)));
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(fitToScreen, 45);
+    return () => clearTimeout(timer);
+  }, [resetSignal, displayMode, fitToScreen]);
+
+  // Viewport panning & wheel zoom
+  const panStateRef = useRef<{ dragging: boolean; startX: number; startY: number }>({
+    dragging: false,
+    startX: 0,
+    startY: 0,
+  });
+
+  const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, select, input, article')) return;
+    panStateRef.current = {
+      dragging: true,
+      startX: e.clientX - panRef.current.x,
+      startY: e.clientY - panRef.current.y,
+    };
+    setIsPanning(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!panStateRef.current.dragging) return;
+    setPan({
+      x: e.clientX - panStateRef.current.startX,
+      y: e.clientY - panStateRef.current.startY,
+    });
+  };
+
+  const handleViewportPointerUp = () => {
+    if (!panStateRef.current.dragging) return;
+    panStateRef.current.dragging = false;
+    setIsPanning(false);
+  };
+
+  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.08 : -0.08;
+    setZoom((z) => Math.max(0.3, Math.min(1.8, z + delta)));
+  };
+
+  // Card drag & drop re-parenting
+  const cardDragRef = useRef<{
+    pos: PositionRecord | null;
+    hasMoved: boolean;
+    startPointerX: number;
+    startPointerY: number;
+    baseOffsetX: number;
+    baseOffsetY: number;
+    dropId: string | null;
+  }>({
+    pos: null,
+    hasMoved: false,
+    startPointerX: 0,
+    startPointerY: 0,
+    baseOffsetX: 0,
+    baseOffsetY: 0,
+    dropId: null,
+  });
+
+  const handleCardPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    pos: PositionRecord
+  ) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, select, input, [data-dept-link]')) return;
+    e.stopPropagation();
+
+    const existing = cardOffsetsRef.current[pos.id] || { x: 0, y: 0 };
+    cardDragRef.current = {
+      pos,
+      hasMoved: false,
+      startPointerX: e.clientX,
+      startPointerY: e.clientY,
+      baseOffsetX: existing.x,
+      baseOffsetY: existing.y,
+      dropId: null,
+    };
+    setDraggingCardId(pos.id);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = cardDragRef.current;
+    if (!drag.pos) return;
+    const scale = zoomRef.current || 1;
+    const dx = (e.clientX - drag.startPointerX) / scale;
+    const dy = (e.clientY - drag.startPointerY) / scale;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.hasMoved = true;
+
+    const nextOffset = {
+      x: drag.baseOffsetX + dx,
+      y: drag.baseOffsetY + dy,
+    };
+    onUpdateCardOffset(drag.pos.id, nextOffset);
+
+    // Hit-test drop target card beneath pointer
+    const el = e.currentTarget;
+    el.style.pointerEvents = 'none';
+    const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
+    el.style.pointerEvents = '';
+    const targetCard = elemBelow ? (elemBelow.closest('.org-card') as HTMLElement | null) : null;
+    const targetPosId = targetCard?.dataset.posId || null;
+
+    if (
+      targetPosId &&
+      targetPosId !== drag.pos.id &&
+      targetPosId !== drag.pos.parentPositionId
+    ) {
+      drag.dropId = targetPosId;
+      setDropTargetId(targetPosId);
+    } else {
+      drag.dropId = null;
+      setDropTargetId(null);
+    }
+  };
+
+  const handleCardPointerUp = () => {
+    const drag = cardDragRef.current;
+    if (!drag.pos) return;
+    const draggedPos = drag.pos;
+    const targetId = drag.dropId;
+    const moved = drag.hasMoved;
+
+    cardDragRef.current.pos = null;
+    cardDragRef.current.dropId = null;
+    setDraggingCardId(null);
+    setDropTargetId(null);
+
+    if (moved && targetId && targetId !== draggedPos.id) {
+      onDropReparent(draggedPos.id, targetId);
+    }
+  };
+
+  const renderCard = (pos: PositionRecord, hasChildren: boolean, childCount: number) => {
+    const personName = getPersonName(pos.personId);
+    const isActing = pos.employmentStatus === 'acting' || pos.assignmentType === 'acting';
+    const isVacant = pos.employmentStatus === 'vacant';
+    const isUnconfirmed =
+      pos.employmentStatus === 'unconfirmed' || pos.sourceStatus === 'needs_confirmation';
+    const heldPositions = pos.personId ? getPersonPositions(pos.personId) : [];
+    const savedOffset = cardOffsets[pos.id];
+    const isDragging = draggingCardId === pos.id;
+    const isDropTarget = dropTargetId === pos.id;
+    const isCollapsed = collapsedIds.has(pos.id);
+
+    return (
+      <article
+        key={pos.id}
+        ref={(el) => {
+          if (el) cardRefs.current.set(pos.id, el);
+          else cardRefs.current.delete(pos.id);
+        }}
+        data-pos-id={pos.id}
+        onPointerDown={(e) => handleCardPointerDown(e, pos)}
+        onPointerMove={handleCardPointerMove}
+        onPointerUp={handleCardPointerUp}
+        style={
+          savedOffset
+            ? { transform: `translate(${savedOffset.x}px, ${savedOffset.y}px)` }
+            : undefined
+        }
+        className={[
+          'org-card min-w-[220px] max-w-[255px] bg-surface-container-lowest border rounded-lg p-gutter-md shadow-sm transition-shadow duration-150 hover:border-secondary relative text-right',
+          pos.parentPositionId === null ? 'border-primary border-2' : 'border-border-subtle',
+          isDragging ? 'is-card-dragging' : '',
+          isDropTarget ? 'is-drop-target' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {/* Header row: Drag Handle + Status Badges + Edit Button */}
+        <div className="flex flex-wrap items-center justify-between gap-1 mb-gutter-sm">
+          <div className="flex flex-wrap items-center gap-1">
+            <span
+              className="material-symbols-outlined text-title-md text-on-surface-variant/60 cursor-grab"
+              aria-hidden="true"
+              title="اسحب لتغيير مكان البطاقة أو إفلاتها على منصب آخر لتغيير التبعية"
+            >
+              drag_indicator
+            </span>
+
+            {isActing && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-acting-surface text-on-acting-surface font-label text-label-sm">
+                مكلف
+              </span>
+            )}
+            {isVacant ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-vacant-surface text-on-vacant-surface font-label text-label-sm">
+                شاغر
+              </span>
+            ) : pos.employmentStatus === 'active' ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-surface text-on-success-surface font-label text-label-sm">
+                نشط
+              </span>
+            ) : pos.employmentStatus === 'temporarily_suspended' ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm">
+                معلق مؤقتاً
+              </span>
+            ) : isUnconfirmed && !isActing ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-unconfirmed-surface text-on-unconfirmed-surface font-label text-label-sm">
+                بحاجة لتأكيد
+              </span>
+            ) : null}
+
+            {heldPositions.length > 1 && (
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums"
+                title={heldPositions.map((h) => `${h.jobTitle} (${h.entityId})`).join(' | ')}
+              >
+                {heldPositions.length} مناصب
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label={`تعديل المنصب ${pos.jobTitle}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditPosition(pos.id);
+            }}
+            className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant hover:text-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              edit
+            </span>
+          </button>
+        </div>
+
+        {/* Employee Name */}
+        <h3
+          className={[
+            'font-title text-title-md mb-0.5',
+            personName
+              ? 'text-on-surface'
+              : isVacant
+              ? 'text-on-vacant-surface'
+              : 'text-on-surface-variant',
+          ].join(' ')}
+        >
+          {personName ? personName : isVacant ? 'شاغر' : 'الاسم غير محدد'}
+        </h3>
+
+        {/* Job Title */}
+        <p className="font-body text-body-sm text-on-surface-variant mb-gutter-sm">
+          {pos.jobTitle}
+        </p>
+
+        {/* Footer: Department + ID */}
+        <div className="flex items-center justify-between gap-2 pt-gutter-sm border-t border-border-subtle">
+          <button
+            type="button"
+            data-dept-link="true"
+            title="اضغط لفتح شجرة هذه الإدارة فقط"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDepartmentTree(pos.department);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-body-sm" aria-hidden="true">
+              account_tree
+            </span>
+            <span>{pos.department}</span>
+          </button>
+          <span className="font-mono text-mono-sm text-on-surface-variant">{pos.id}</span>
+        </div>
+
+        {/* Expand/Collapse Branch Button */}
+        {hasChildren && (
+          <button
+            type="button"
+            aria-label={isCollapsed ? 'توسيع الفرع' : 'طي الفرع'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleCollapse(pos.id);
+            }}
+            className="absolute -bottom-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-surface-container-lowest border border-secondary text-secondary shadow-sm flex items-center justify-center font-label text-label-sm hover:bg-secondary hover:text-on-secondary transition-colors z-20 tabular-nums cursor-pointer"
+          >
+            {isCollapsed ? `+${childCount}` : '−'}
+          </button>
+        )}
+      </article>
+    );
+  };
+
+  const renderSubtree = (pos: PositionRecord): React.ReactNode => {
+    const children = childrenMap.get(pos.id) || [];
+    const hasChildren = children.length > 0;
+    const isCollapsed = collapsedIds.has(pos.id);
+
+    return (
+      <div key={pos.id} className="flex flex-col items-center gap-12">
+        {renderCard(pos, hasChildren, children.length)}
+        {hasChildren && !isCollapsed && (
+          <div className="flex flex-row items-start justify-center gap-6">
+            {children.map((child) => renderSubtree(child))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div id="chart-view-container" className="flex-1 relative overflow-hidden flex flex-col">
+      {/* Department Focus Banner */}
+      {displayMode === 'department-focus' && (
+        <div
+          id="dept-focus-banner"
+          className="bg-secondary-container text-on-secondary-container px-gutter-lg md:px-page-margin py-gutter-sm border-b border-border-subtle flex flex-wrap items-center justify-between gap-gutter-sm"
+        >
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              apartment
+            </span>
+            <span className="font-label text-label-lg">شجرة الإدارة:</span>
+            <select
+              id="dept-focus-select"
+              aria-label="اختر الإدارة للتركيز"
+              value={focusDepartment}
+              onChange={(e) => onChangeFocusDepartment(e.target.value)}
+              className="rounded-[8px] border border-secondary/30 bg-surface-container-lowest text-on-surface font-label text-label-sm py-1 pr-3 pl-8 cursor-pointer"
+            >
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <span className="font-body text-body-sm text-on-secondary-container tabular-nums">
+              ({allActiveCountInDept} مناصب في هذه الإدارة)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onExitDeptFocus}
+            className="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded-[8px] bg-surface-container-lowest text-secondary border border-secondary/30 font-label text-label-sm hover:bg-surface-container cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              arrow_forward
+            </span>
+            <span>العودة للهيكل الكامل</span>
+          </button>
+        </div>
+      )}
+
+      {/* Pan & Zoom Viewport */}
+      <div
+        id="chart-viewport"
+        ref={viewportRef}
+        tabIndex={0}
+        aria-label="مساحة المخطط التنظيمي الهرمي من الأعلى إلى الأسفل"
+        onPointerDown={handleViewportPointerDown}
+        onPointerMove={handleViewportPointerMove}
+        onPointerUp={handleViewportPointerUp}
+        onWheel={handleViewportWheel}
+        className={[
+          'chart-viewport-bg flex-1 relative overflow-hidden min-h-[580px] flex justify-center focus:outline-none',
+          isPanning ? 'is-panning' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <div
+          id="chart-stage"
+          ref={stageRef}
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          }}
+          className="chart-stage-transform inline-block p-12 relative min-w-max"
+        >
+          {/* SVG Connectors Layer */}
+          <svg
+            id="chart-connectors"
+            width={svgSize.width}
+            height={svgSize.height}
+            className="absolute inset-0 pointer-events-none overflow-visible"
+            aria-hidden="true"
+          >
+            {curves.map((curve) => (
+              <path
+                key={curve.id}
+                d={curve.d}
+                fill="none"
+                stroke="#167D78"
+                strokeOpacity={0.5}
+                strokeWidth={2}
+              />
+            ))}
+          </svg>
+
+          {/* Tree Nodes Layer */}
+          <div
+            id="chart-tree-root"
+            ref={treeRootRef}
+            className="relative z-10 flex flex-col gap-12 items-center"
+          >
+            {filteredPositions.length === 0 ? (
+              <div className="p-8 bg-surface-container-lowest border border-border-subtle rounded-xl text-on-surface-variant font-body text-body-md">
+                لا توجد مناصب مطابقة لمعايير البحث أو التصفية الحالية.
+              </div>
+            ) : (
+              <div className="flex flex-row items-start justify-center gap-10">
+                {roots.map((root) => renderSubtree(root))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Floating Zoom & Navigation Controls */}
+        <div
+          id="zoom-controls"
+          className="fixed bottom-5 left-5 z-20 flex flex-wrap items-center gap-1 bg-surface-container-lowest border border-border-subtle rounded-lg p-1.5 shadow-md"
+        >
+          <button
+            type="button"
+            title="تكبير (+)"
+            aria-label="تكبير"
+            onClick={() => setZoom((z) => Math.min(1.8, z + 0.12))}
+            className="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              zoom_in
+            </span>
+          </button>
+          <span className="px-2 font-mono text-mono-sm text-on-surface-variant tabular-nums min-w-[48px] text-center">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            title="تصغير (-)"
+            aria-label="تصغير"
+            onClick={() => setZoom((z) => Math.max(0.3, z - 0.12))}
+            className="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              zoom_out
+            </span>
+          </button>
+          <div className="w-px h-5 bg-border-subtle mx-0.5" />
+          <button
+            type="button"
+            title="ملاءمة الشاشة"
+            aria-label="ملاءمة الشاشة"
+            onClick={fitToScreen}
+            className="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-on-surface font-label text-label-sm cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              fit_screen
+            </span>
+            <span className="hidden sm:inline">ملاءمة</span>
+          </button>
+          <button
+            type="button"
+            title="إعادة ضبط العرض (0)"
+            aria-label="إعادة ضبط العرض"
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+            className="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-on-surface font-label text-label-sm cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              restart_alt
+            </span>
+            <span className="hidden sm:inline">إعادة ضبط</span>
+          </button>
+          <button
+            type="button"
+            title="إعادة ترتيب البطاقات تلقائياً"
+            aria-label="إعادة ترتيب البطاقات تلقائياً"
+            onClick={() => {
+              onResetLayout();
+              setTimeout(fitToScreen, 40);
+            }}
+            className="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-secondary font-label text-label-sm cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              grid_view
+            </span>
+            <span className="hidden sm:inline">إعادة ترتيب</span>
+          </button>
+        </div>
+
+        {/* Legend */}
+        <div className="absolute bottom-5 right-5 z-10 hidden md:flex items-center gap-gutter-md bg-surface-container-lowest/95 border border-border-subtle rounded-lg px-gutter-md py-gutter-sm shadow-sm">
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-acting-surface border border-on-acting-surface/30" />
+            <span className="font-label text-label-sm text-on-surface-variant">مكلف</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-vacant-surface border border-on-vacant-surface/30" />
+            <span className="font-label text-label-sm text-on-surface-variant">شاغر</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-unconfirmed-surface border border-on-unconfirmed-surface/30" />
+            <span className="font-label text-label-sm text-on-surface-variant">بحاجة لتأكيد</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-success-surface border border-on-success-surface/30" />
+            <span className="font-label text-label-sm text-on-surface-variant">نشط ومؤكد</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

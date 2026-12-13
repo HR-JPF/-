@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-primary: #173747;
+  --color-on-brand-primary: #FFFFFF;
+  --color-brand-secondary: #167D78;
+  --color-on-brand-secondary: #FFFFFF;
+  --color-acting-surface: #FFF1D6;
+  --color-on-acting-surface: #6E4300;
+  --color-vacant-surface: #FCEAEA;
+  --color-on-vacant-surface: #93000A;
+  --color-unconfirmed-surface: #EEF2F5;
+  --color-on-unconfirmed-surface: #3B4A54;
+  --color-success-surface: #E3F5F3;
+  --color-on-success-surface: #00504C;
+  --color-border-subtle: #DCE6E8;
+  --color-primary: #173747;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #E3F3FF;
+  --color-on-primary-container: #133444;
+  --color-secondary: #167D78;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #D8F4F1;
+  --color-on-secondary-container: #003734;
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FCEAEA;
+  --color-on-error-container: #93000A;
+  --color-background: #F4F7F8;
+  --color-on-background: #172126;
+  --color-surface: #F4F7F8;
+  --color-on-surface: #172126;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #F8FAFB;
+  --color-surface-container: #EEF3F5;
+  --color-surface-container-high: #E4ECEE;
+  --color-on-surface-variant: #46555E;
+  --color-outline: #6E7E87;
+  --color-outline-variant: #DCE6E8;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 24px;
+
+  --font-headline: "IBM Plex Sans Arabic", sans-serif;
+  --font-title: "IBM Plex Sans Arabic", sans-serif;
+  --font-body: "IBM Plex Sans Arabic", sans-serif;
+  --font-label: "IBM Plex Sans Arabic", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+
+  --text-headline-lg: 22px;
+  --text-headline-lg--line-height: 32px;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-md: 18px;
+  --text-headline-md--line-height: 26px;
+  --text-headline-md--font-weight: 700;
+
+  --text-title-md: 15px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--font-weight: 600;
+
+  --text-body-md: 14px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 18px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 13px;
+  --text-label-lg--line-height: 18px;
+  --text-label-lg--font-weight: 600;
+
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--font-weight: 600;
+
+  --text-mono-sm: 11px;
+  --text-mono-sm--line-height: 16px;
+  --text-mono-sm--letter-spacing: 0.2px;
+  --text-mono-sm--font-weight: 500;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-background);
+    color: var(--color-on-background);
+    font-family: var(--font-body);
+  }
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.chart-viewport-bg {
+  background-image: radial-gradient(#DCE6E8 1px, transparent 1px);
+  background-size: 20px 20px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.chart-viewport-bg.is-panning {
+  cursor: grabbing;
+}
+
+.chart-stage-transform {
+  transform-origin: top center;
+  will-change: transform;
+}
+
+.org-card {
+  cursor: grab;
+  touch-action: none;
+}
+
+.org-card.is-card-dragging {
+  cursor: grabbing;
+  z-index: 40;
+  box-shadow: 0 12px 24px -6px rgba(23, 55, 71, 0.22);
+}
+
+.org-card.is-drop-target {
+  outline: 2px dashed #167D78;
+  outline-offset: 3px;
+  background-color: #E3F5F3;
+}
+
+dialog::backdrop {
+  background-color: rgba(23, 33, 38, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+@media print {
+  header,
+  #toolbar-section,
+  #zoom-controls,
+  #toast-container {
+    display: none !important;
+  }
+  #chart-viewport {
+    overflow: visible !important;
+    height: auto !important;
+    background: none !important;
+  }
+  #chart-stage {
+    transform: none !important;
+  }
+}

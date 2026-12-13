@@ -1,0 +1,1632 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الهيكل التنظيمي والوظيفي — المنصة المؤسسية</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3dad88d638bc702a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-primary': '#173747',
+        'on-brand-primary': '#FFFFFF',
+        'brand-secondary': '#167D78',
+        'on-brand-secondary': '#FFFFFF',
+        'acting-surface': '#FFF1D6',
+        'on-acting-surface': '#6E4300',
+        'vacant-surface': '#FCEAEA',
+        'on-vacant-surface': '#93000A',
+        'unconfirmed-surface': '#EEF2F5',
+        'on-unconfirmed-surface': '#3B4A54',
+        'success-surface': '#E3F5F3',
+        'on-success-surface': '#00504C',
+        'border-subtle': '#DCE6E8',
+        'primary': '#173747',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E3F3FF',
+        'on-primary-container': '#133444',
+        'secondary': '#167D78',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#D8F4F1',
+        'on-secondary-container': '#003734',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FCEAEA',
+        'on-error-container': '#93000A',
+        'background': '#F4F7F8',
+        'on-background': '#172126',
+        'surface': '#F4F7F8',
+        'on-surface': '#172126',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F8FAFB',
+        'surface-container': '#EEF3F5',
+        'surface-container-high': '#E4ECEE',
+        'on-surface-variant': '#46555E',
+        'outline': '#6E7E87',
+        'outline-variant': '#DCE6E8',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'headline': ['"IBM Plex Sans Arabic"', 'sans-serif'],
+        'title': ['"IBM Plex Sans Arabic"', 'sans-serif'],
+        'body': ['"IBM Plex Sans Arabic"', 'sans-serif'],
+        'label': ['"IBM Plex Sans Arabic"', 'sans-serif'],
+        'mono': ['"IBM Plex Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['22px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+
+    /* Top-to-Bottom Hierarchical Org Chart Canvas */
+    #chart-viewport {
+      background-image: radial-gradient(#DCE6E8 1px, transparent 1px);
+      background-size: 20px 20px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    #chart-viewport.is-panning {
+      cursor: grabbing;
+    }
+    #chart-stage {
+      transform-origin: top center;
+      will-change: transform;
+    }
+    .org-card {
+      cursor: grab;
+      touch-action: none;
+    }
+    .org-card.is-card-dragging {
+      cursor: grabbing;
+      z-index: 40;
+      box-shadow: 0 12px 24px -6px rgba(23, 55, 71, 0.22);
+    }
+    .org-card.is-drop-target {
+      outline: 2px dashed #167D78;
+      outline-offset: 3px;
+      background-color: #E3F5F3;
+    }
+
+    /* Print styling */
+    @media print {
+      header, #toolbar-section, #zoom-controls, #toast-container { display: none !important; }
+      #chart-viewport { overflow: visible !important; height: auto !important; background: none !important; }
+      #chart-stage { transform: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Top Institutional Header -->
+  <header class="bg-primary text-on-primary border-b border-outline-variant sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <!-- Brand & Title -->
+      <div class="flex items-center gap-gutter-md">
+        <div class="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center text-on-secondary shrink-0">
+          <span class="material-symbols-outlined text-headline-lg" aria-hidden="true">account_tree</span>
+        </div>
+        <div>
+          <h1 class="font-headline text-headline-md md:text-headline-lg text-on-primary text-balance">الهيكل التنظيمي والوظيفي</h1>
+          <div class="flex flex-wrap items-center gap-gutter-md text-primary-container">
+            <span class="font-body text-body-sm">المنصة المؤسسية الموحدة</span>
+            <span aria-hidden="true">•</span>
+            <span id="last-updated-label" class="font-body text-body-sm tabular-nums">آخر تحديث: 2026-12-13 07:09</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Governance & Role Scope Selector + Global Actions -->
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <div class="flex items-center gap-gutter-xs bg-on-primary-container/20 border border-on-primary/20 rounded px-gutter-sm py-gutter-xs">
+          <span class="material-symbols-outlined text-title-md text-primary-container" aria-hidden="true">verified_user</span>
+          <label for="role-scope-select" class="sr-only">نطاق الصلاحية</label>
+          <select id="role-scope-select" class="bg-transparent border-0 text-on-primary font-label text-label-sm focus:ring-0 py-0 pr-1 pl-6 cursor-pointer">
+            <option value="ADMIN_ALL" class="text-on-surface bg-surface-container-lowest">صلاحية: مدير النظام المؤسسي (جميع الكيانات)</option>
+            <option value="HR_TRM" class="text-on-surface bg-surface-container-lowest">صلاحية: موارد بشرية (جمعية ترميم فقط)</option>
+            <option value="HR_WTH" class="text-on-surface bg-surface-container-lowest">صلاحية: موارد بشرية (شركة وثر فقط)</option>
+            <option value="VIEWER" class="text-on-surface bg-surface-container-lowest">صلاحية: عرض واستعراض فقط</option>
+          </select>
+        </div>
+
+        <button id="btn-audit-log" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">history_edu</span>
+          <span class="font-label text-label-lg">سجل التدقيق</span>
+          <span id="audit-count-badge" class="inline-flex items-center justify-center min-w-[20px] px-1.5 py-0.5 rounded-full bg-secondary text-on-secondary font-label text-label-sm tabular-nums">0</span>
+        </button>
+
+        <button id="btn-persons-dir" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">groups</span>
+          <span class="font-label text-label-lg">سجل الأشخاص</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Independent Entity Navigation Tabs -->
+    <div class="bg-surface-container-lowest text-on-surface border-b border-border-subtle">
+      <div class="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div id="entity-tabs" role="tablist" aria-label="الكيانات التنظيمية المستقلة" class="flex flex-wrap items-center gap-gutter-xs">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <!-- Entity Isolation & Quick Stats -->
+        <div id="entity-stats" class="flex flex-wrap items-center gap-gutter-md font-body text-body-sm text-on-surface-variant tabular-nums">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contextual Toolbar -->
+  <section id="toolbar-section" class="bg-surface-container-low border-b border-border-subtle">
+    <div class="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <!-- Search & Filters -->
+      <div class="flex flex-wrap items-center gap-gutter-sm flex-1 min-w-[260px]">
+        <div class="relative flex-1 min-w-[200px] max-w-sm">
+          <span class="material-symbols-outlined text-title-md text-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+          <input id="search-input" type="search" placeholder="ابحث بالاسم، المسمى الوظيفي، أو رمز المنصب..." class="w-full pr-9 pl-3 py-gutter-sm rounded border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-secondary focus:ring-1 focus:ring-secondary">
+        </div>
+
+        <select id="department-filter" aria-label="تصفية حسب الإدارة" class="rounded border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-body-sm py-gutter-sm pr-3 pl-8 focus:border-secondary focus:ring-1 focus:ring-secondary">
+          <option value="ALL">جميع الإدارات</option>
+        </select>
+
+        <select id="status-filter" aria-label="تصفية حسب الحالة" class="rounded border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-body-sm py-gutter-sm pr-3 pl-8 focus:border-secondary focus:ring-1 focus:ring-secondary">
+          <option value="ACTIVE_ALL">جميع الحالات النشطة</option>
+          <option value="acting">مكلف فقط</option>
+          <option value="vacant">شاغر فقط</option>
+          <option value="unconfirmed">بحاجة إلى تأكيد</option>
+          <option value="active">نشط ومؤكد</option>
+          <option value="ARCHIVED">السجلات المؤرشفة</option>
+        </select>
+      </div>
+
+      <!-- Display Modes & CRUD Actions -->
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <!-- Display Mode Switcher -->
+        <div role="tablist" aria-label="أوضاع العرض" class="inline-flex items-center bg-surface-container p-1 rounded border border-border-subtle">
+          <button type="button" data-mode="full-chart" role="tab" aria-selected="true" class="mode-tab inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded bg-secondary text-on-secondary font-label text-label-sm transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">account_tree</span>
+            <span>المخطط الهرمي</span>
+          </button>
+          <button type="button" data-mode="department-focus" role="tab" aria-selected="false" class="mode-tab inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded text-on-surface-variant hover:bg-surface-container-high font-label text-label-sm transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">filter_center_focus</span>
+            <span>تركيز الإدارة</span>
+          </button>
+          <button type="button" data-mode="employee-list" role="tab" aria-selected="false" class="mode-tab inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded text-on-surface-variant hover:bg-surface-container-high font-label text-label-sm transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">table_rows</span>
+            <span>قائمة الموظفين</span>
+          </button>
+        </div>
+
+        <!-- Primary Action: Add Position -->
+        <button id="btn-add-position" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-secondary transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">add_circle</span>
+          <span class="font-label text-label-lg">إضافة منصب</span>
+        </button>
+
+        <!-- Data Export / Import / Print -->
+        <div class="inline-flex items-center gap-1 border border-border-subtle rounded bg-surface-container-lowest p-1">
+          <button id="btn-export-json" type="button" title="تصدير JSON" aria-label="تصدير بيانات الكيان بصيغة JSON" class="p-1.5 rounded text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          </button>
+          <button id="btn-import-json" type="button" title="استيراد JSON" aria-label="استيراد بيانات JSON" class="p-1.5 rounded text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">upload</span>
+          </button>
+          <button id="btn-print" type="button" title="طباعة / PDF" aria-label="طباعة المخطط" class="p-1.5 rounded text-on-surface-variant hover:bg-surface-container hover:text-primary transition-colors">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">print</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace Area -->
+  <main class="flex-1 relative flex flex-col min-h-[620px]">
+
+    <!-- View 1 & 2: Horizontal RTL Org Chart (Full Chart & Department Focus) -->
+    <div id="chart-view-container" class="flex-1 relative overflow-hidden flex flex-col">
+      <!-- Department Focus Banner (visible in department-focus mode) -->
+      <div id="dept-focus-banner" hidden class="bg-secondary-container text-on-secondary-container px-gutter-lg md:px-page-margin py-gutter-sm border-b border-border-subtle flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">apartment</span>
+          <span class="font-label text-label-lg">شجرة الإدارة:</span>
+          <select id="dept-focus-select" aria-label="اختر الإدارة للتركيز" class="rounded border border-secondary/30 bg-surface-container-lowest text-on-surface font-label text-label-sm py-1 pr-3 pl-8"></select>
+          <span id="dept-focus-meta" class="font-body text-body-sm text-on-secondary-container tabular-nums"></span>
+        </div>
+        <button id="btn-exit-dept-focus" type="button" class="inline-flex items-center gap-1 px-gutter-md py-1.5 rounded bg-surface-container-lowest text-secondary border border-secondary/30 font-label text-label-sm hover:bg-surface-container">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+          <span>العودة للهيكل الكامل</span>
+        </button>
+      </div>
+
+      <!-- Pan & Zoom Viewport -->
+      <div id="chart-viewport" tabindex="0" aria-label="مساحة المخطط التنظيمي الهرمي من الأعلى إلى الأسفل" class="flex-1 relative overflow-hidden min-h-[580px] flex justify-center">
+        <div id="chart-stage" class="inline-block p-12 relative min-w-max">
+          <!-- SVG Connectors Layer -->
+          <svg id="chart-connectors" class="absolute inset-0 pointer-events-none overflow-visible" aria-hidden="true"></svg>
+          <!-- Tree Nodes Layer (Top-to-Bottom Hierarchy) -->
+          <div id="chart-tree-root" class="relative z-10 flex flex-col gap-12 items-center"></div>
+        </div>
+
+        <!-- Floating Zoom & Navigation Controls -->
+        <div id="zoom-controls" class="fixed bottom-5 left-5 z-20 flex flex-wrap items-center gap-1 bg-surface-container-lowest border border-border-subtle rounded-lg p-1.5 shadow-md">
+          <button id="btn-zoom-in" type="button" title="تكبير (+)" aria-label="تكبير" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">zoom_in</span>
+          </button>
+          <span id="zoom-level-label" class="px-2 font-mono text-mono-sm text-on-surface-variant tabular-nums min-w-[48px] text-center">100%</span>
+          <button id="btn-zoom-out" type="button" title="تصغير (-)" aria-label="تصغير" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">zoom_out</span>
+          </button>
+          <div class="w-px h-5 bg-border-subtle mx-0.5"></div>
+          <button id="btn-fit-screen" type="button" title="ملاءمة الشاشة" aria-label="ملاءمة الشاشة" class="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-on-surface font-label text-label-sm">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">fit_screen</span>
+            <span class="hidden sm:inline">ملاءمة</span>
+          </button>
+          <button id="btn-reset-zoom" type="button" title="إعادة ضبط العرض (0)" aria-label="إعادة ضبط العرض" class="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-on-surface font-label text-label-sm">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">restart_alt</span>
+            <span class="hidden sm:inline">إعادة ضبط</span>
+          </button>
+          <button id="btn-reset-layout" type="button" title="إعادة ترتيب البطاقات تلقائياً" aria-label="إعادة ترتيب البطاقات تلقائياً" class="px-2 h-8 inline-flex items-center gap-1 rounded hover:bg-surface-container text-secondary font-label text-label-sm">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">grid_view</span>
+            <span class="hidden sm:inline">إعادة ترتيب</span>
+          </button>
+        </div>
+
+        <!-- Legend -->
+        <div class="absolute bottom-5 right-5 z-10 hidden md:flex items-center gap-gutter-md bg-surface-container-lowest/95 border border-border-subtle rounded-lg px-gutter-md py-gutter-sm shadow-sm">
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-acting-surface border border-on-acting-surface/30"></span>
+            <span class="font-label text-label-sm text-on-surface-variant">مكلف</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-vacant-surface border border-on-vacant-surface/30"></span>
+            <span class="font-label text-label-sm text-on-surface-variant">شاغر</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-unconfirmed-surface border border-on-unconfirmed-surface/30"></span>
+            <span class="font-label text-label-sm text-on-surface-variant">بحاجة لتأكيد</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="w-3 h-3 rounded-full bg-success-surface border border-on-success-surface/30"></span>
+            <span class="font-label text-label-sm text-on-surface-variant">نشط ومؤكد</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- View 3: Searchable & Filterable Employee/Position List -->
+    <div id="list-view-container" hidden class="flex-1 max-w-[1600px] w-full mx-auto px-gutter-lg md:px-page-margin py-gutter-xl">
+      <div class="bg-surface-container-lowest border border-border-subtle rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="bg-surface-container-low border-b border-border-subtle text-on-surface-variant">
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">رمز المنصب</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">شاغل المنصب</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">المسمى الوظيفي</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">الإدارة</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">المرجعية الإدارية</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">الحالة</th>
+                <th class="py-gutter-md px-gutter-lg font-label text-label-sm">الإجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="list-table-body" class="divide-y divide-border-subtle font-body text-body-sm">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Position Management Modal (Add / Edit / Assign) -->
+  <dialog id="position-modal" class="rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-xl w-[94vw] p-0">
+    <form id="position-form" method="dialog">
+      <header class="flex items-center justify-between px-gutter-xl py-gutter-lg border-b border-border-subtle">
+        <div>
+          <h2 id="position-modal-title" class="font-headline text-headline-md text-on-surface">إضافة منصب وظيفي</h2>
+          <p id="position-modal-subtitle" class="font-body text-body-sm text-on-surface-variant">تُسجل كافة التعديلات في سجل التدقيق مع القيم السابقة واللاحقة.</p>
+        </div>
+        <button type="button" data-close-modal="position-modal" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="p-gutter-xl grid grid-cols-1 md:grid-cols-2 gap-gutter-md max-h-[70vh] overflow-y-auto">
+        <input type="hidden" id="form-mode" value="add">
+        <input type="hidden" id="form-original-id" value>
+
+        <div>
+          <label for="pos-id" class="block font-label text-label-sm text-on-surface mb-1">المعرف الثابت للمنصب *</label>
+          <input id="pos-id" type="text" required placeholder="مثال: TRM-NEW-ROLE" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-mono text-body-sm px-3 py-2 ltr text-left" dir="ltr">
+        </div>
+
+        <div>
+          <label for="pos-dept" class="block font-label text-label-sm text-on-surface mb-1">الإدارة / القسم *</label>
+          <input id="pos-dept" type="text" required placeholder="مثال: التحول المؤسسي" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2">
+        </div>
+
+        <div class="md:col-span-2">
+          <label for="pos-title" class="block font-label text-label-sm text-on-surface mb-1">المسمى الوظيفي *</label>
+          <input id="pos-title" type="text" required placeholder="مثال: مدير إدارة..." class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2">
+        </div>
+
+        <div>
+          <label for="pos-parent" class="block font-label text-label-sm text-on-surface mb-1">التبعية الإدارية (المرجع)</label>
+          <select id="pos-parent" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8">
+            <option value>— منصب قيادي أعلى (بدون مرجع) —</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="pos-person" class="block font-label text-label-sm text-on-surface mb-1">الموظف الشاغل (كيان مستقل)</label>
+          <select id="pos-person" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8">
+            <option value>— شاغر / غير محدد —</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="pos-status" class="block font-label text-label-sm text-on-surface mb-1">حالة شغل المنصب</label>
+          <select id="pos-status" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8">
+            <option value="active">نشط ومؤكد</option>
+            <option value="acting">مكلف (acting)</option>
+            <option value="vacant">شاغر (vacant)</option>
+            <option value="unconfirmed">بحاجة إلى تأكيد (unconfirmed)</option>
+            <option value="temporarily_suspended">معلق مؤقتاً</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="pos-assignment-type" class="block font-label text-label-sm text-on-surface mb-1">نوع الارتباط</label>
+          <select id="pos-assignment-type" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8">
+            <option value="permanent">أصيل / دائم</option>
+            <option value="acting">تكليف</option>
+            <option value="delegated">تفويض</option>
+            <option value="temporary">مؤقت</option>
+          </select>
+        </div>
+
+        <div class="md:col-span-2">
+          <label for="pos-notes" class="block font-label text-label-sm text-on-surface mb-1">ملاحظات حوكمة أو تبعية</label>
+          <textarea id="pos-notes" rows="2" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2" placeholder="أي تفاصيل إضافية عن التكليف أو المرجعية..."></textarea>
+        </div>
+
+        <div class="md:col-span-2">
+          <label for="pos-reason" class="block font-label text-label-sm text-on-surface mb-1">سبب التعديل / القرار الإداري (إلزامي للتدقيق) *</label>
+          <input id="pos-reason" type="text" required placeholder="مثال: اعتماد هيكلة الإدارة المالية للربع الحالي" class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2">
+        </div>
+      </div>
+
+      <footer class="flex flex-wrap items-center justify-between gap-gutter-sm px-gutter-xl py-gutter-lg border-t border-border-subtle bg-surface-container-low">
+        <div id="edit-extra-actions" class="flex items-center gap-gutter-xs" hidden>
+          <button id="btn-detach-emp" type="button" class="px-gutter-md py-gutter-sm rounded border border-border-subtle bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container font-label text-label-sm">فصل الموظف</button>
+          <button id="btn-archive-pos" type="button" class="px-gutter-md py-gutter-sm rounded border border-on-acting-surface/30 bg-acting-surface text-on-acting-surface font-label text-label-sm">أرشفة</button>
+          <button id="btn-delete-pos" type="button" class="px-gutter-md py-gutter-sm rounded border border-error/30 bg-vacant-surface text-on-vacant-surface font-label text-label-sm">حذف بضوابط</button>
+        </div>
+        <div class="flex items-center gap-gutter-sm mr-auto">
+          <button type="button" data-close-modal="position-modal" class="px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-lg">إلغاء</button>
+          <button type="submit" class="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-secondary font-label text-label-lg">حفظ وتسجيل في التدقيق</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Persons Directory Modal (Independent Person Entity) -->
+  <dialog id="persons-modal" class="rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-2xl w-[94vw] p-0">
+    <header class="flex items-center justify-between px-gutter-xl py-gutter-lg border-b border-border-subtle">
+      <div>
+        <h2 class="font-headline text-headline-md text-on-surface">سجل الأشخاص المستقل</h2>
+        <p class="font-body text-body-sm text-on-surface-variant">كيان الشخص مستقل عن المنصب؛ يمكن للشخص الواحد شغل أكثر من منصب دون تكرار ملفه.</p>
+      </div>
+      <button type="button" data-close-modal="persons-modal" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div class="p-gutter-xl space-y-gutter-lg max-h-[70vh] overflow-y-auto">
+      <form id="add-person-form" class="flex flex-wrap items-end gap-gutter-sm bg-surface-container-low p-gutter-md rounded-lg border border-border-subtle">
+        <div class="flex-1 min-w-[200px]">
+          <label for="new-person-name" class="block font-label text-label-sm text-on-surface mb-1">إضافة موظف جديد (صلاحية الموارد البشرية)</label>
+          <input id="new-person-name" type="text" required placeholder="الاسم الكامل للموظف..." class="w-full rounded border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2">
+        </div>
+        <button type="submit" class="px-gutter-md py-2 rounded bg-secondary text-on-secondary font-label text-label-sm">إضافة للسجل</button>
+      </form>
+      <div id="persons-list-container" class="divide-y divide-border-subtle border border-border-subtle rounded-lg"></div>
+    </div>
+  </dialog>
+
+  <!-- Immutable Audit Log Drawer / Modal -->
+  <dialog id="audit-modal" class="rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-3xl w-[94vw] p-0">
+    <header class="flex items-center justify-between px-gutter-xl py-gutter-lg border-b border-border-subtle">
+      <div>
+        <h2 class="font-headline text-headline-md text-on-surface">سجل التدقيق المؤسسي (غير قابل للتعديل أو الحذف)</h2>
+        <p class="font-body text-body-sm text-on-surface-variant">يوثق كافة عمليات الإضافة والتعديل والأرشفة والاستعادة وتغيير التبعية بالقيم السابقة واللاحقة.</p>
+      </div>
+      <button type="button" data-close-modal="audit-modal" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div id="audit-log-list" class="p-gutter-xl space-y-gutter-md max-h-[70vh] overflow-y-auto bg-surface-container-low"></div>
+  </dialog>
+
+  <!-- Export / Import JSON Modal -->
+  <dialog id="json-modal" class="rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-2xl w-[94vw] p-0">
+    <header class="flex items-center justify-between px-gutter-xl py-gutter-lg border-b border-border-subtle">
+      <h2 id="json-modal-title" class="font-headline text-headline-md text-on-surface">تصدير / استيراد بيانات الكيان</h2>
+      <button type="button" data-close-modal="json-modal" aria-label="إغلاق" class="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div class="p-gutter-xl space-y-gutter-md">
+      <textarea id="json-textarea" rows="12" dir="ltr" class="w-full rounded border border-border-subtle bg-surface-container-low font-mono text-mono-sm p-3 text-left"></textarea>
+      <div class="flex items-center justify-end gap-gutter-sm">
+        <button type="button" data-close-modal="json-modal" class="px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest font-label text-label-lg">إغلاق</button>
+        <button id="btn-apply-import" type="button" hidden class="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg">استيراد وتطبيق</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // 1. Seed Data from JSON Spec (Entities are strictly independent)
+      const INITIAL_SPEC = {
+        entities: [
+          { id: 'TRM', name: 'جمعية ترميم للتنمية' },
+          { id: 'WTH', name: 'شركة وثر العمارة' },
+          { id: 'GRS', name: 'وقف غراس' }
+        ],
+        entitiesData: {
+          TRM: [
+            { id: 'TRM-CEO', employeeName: null, jobTitle: 'الرئيس التنفيذي', department: 'الإدارة التنفيذية', parentPositionId: null, employmentStatus: 'unconfirmed', sourceStatus: 'not_provided' },
+            { id: 'TRM-ASSISTANT-CEO', employeeName: 'دعاء توفيق إمام', jobTitle: 'مساعد الرئيس التنفيذي', department: 'الإدارة التنفيذية', parentPositionId: 'TRM-CEO', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-CEO-OFFICE', employeeName: 'مريم عبد السلام ملا', jobTitle: 'المشرف العام على مكتب الرئيس التنفيذي', department: 'مكتب الرئيس التنفيذي', parentPositionId: 'TRM-CEO', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-CEO-ADVISOR', employeeName: 'أنور بن علي العاصمي', jobTitle: 'مستشار الرئيس التنفيذي', department: 'مكتب الرئيس التنفيذي', parentPositionId: 'TRM-CEO', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-TRANSFORMATION', employeeName: 'أنور بن علي العاصمي', jobTitle: 'مدير إدارة التحول المؤسسي', department: 'التحول المؤسسي', parentPositionId: 'TRM-CEO', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation', notes: 'يشغل المنصب بالتكليف' },
+            { id: 'TRM-STRATEGY', employeeName: 'خديجة إبراهيم الغامدي', jobTitle: 'مدير مكتب الاستراتيجية وإدارة المشاريع', department: 'التحول المؤسسي', parentPositionId: 'TRM-TRANSFORMATION', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-EXCELLENCE', employeeName: 'جنى عبدالله الزهراني', jobTitle: 'مدير التميز المؤسسي', department: 'التحول المؤسسي', parentPositionId: 'TRM-TRANSFORMATION', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-COMMUNICATION', employeeName: 'سعود حكم عسيري', jobTitle: 'مدير التواصل المؤسسي', department: 'التحول المؤسسي', parentPositionId: 'TRM-TRANSFORMATION', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-CONTENT', employeeName: null, jobTitle: 'أخصائي صياغة المحتوى', department: 'التحول المؤسسي', parentPositionId: 'TRM-TRANSFORMATION', employmentStatus: 'vacant', sourceStatus: 'not_provided' },
+            { id: 'TRM-DESIGN', employeeName: 'أنوار وليد حسن', jobTitle: 'أخصائي تصميم داخلي', department: 'التحول المؤسسي', parentPositionId: 'TRM-TRANSFORMATION', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-FINANCE', employeeName: 'سلمان رده المالكي', jobTitle: 'مدير الإدارة المالية', department: 'الإدارة المالية', parentPositionId: 'TRM-CEO', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-ACCOUNTING-HEAD', employeeName: null, jobTitle: 'رئيس الحسابات', department: 'الإدارة المالية', parentPositionId: 'TRM-FINANCE', employmentStatus: 'vacant', sourceStatus: 'not_provided' },
+            { id: 'TRM-ACCOUNTANT', employeeName: 'عبد الرحمن حويكم الحربي', jobTitle: 'محاسب', department: 'الإدارة المالية', parentPositionId: 'TRM-ACCOUNTING-HEAD', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation', notes: 'تكون التبعية لمدير الإدارة المالية مباشرة عند شغور منصب رئيس الحسابات' },
+            { id: 'TRM-BENEFICIARY', employeeName: 'ديمه عبدالله العقيل', jobTitle: 'مدير إدارة تجربة المستفيدين', department: 'تجربة المستفيدين', parentPositionId: 'TRM-ASSISTANT-CEO', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-SOCIAL-RESEARCH', employeeName: 'أسرار محمد الزبيدي', jobTitle: 'أخصائي بحث اجتماعي', department: 'تجربة المستفيدين', parentPositionId: 'TRM-BENEFICIARY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-EMPOWERMENT', employeeName: 'فهد حسين الحلواني', jobTitle: 'أخصائي تمكين', department: 'تجربة المستفيدين', parentPositionId: 'TRM-BENEFICIARY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-DOCUMENTATION', employeeName: 'خليل عادل سبحي', jobTitle: 'أخصائي توثيق', department: 'تجربة المستفيدين', parentPositionId: 'TRM-BENEFICIARY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-SHARED-SERVICES', employeeName: 'سعود حكم عسيري', jobTitle: 'مدير إدارة الخدمات المشتركة', department: 'الخدمات المشتركة', parentPositionId: 'TRM-ASSISTANT-CEO', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-HR', employeeName: 'عمر عبد الكريم جنيدي', jobTitle: 'أخصائي موارد بشرية', department: 'الخدمات المشتركة', parentPositionId: 'TRM-SHARED-SERVICES', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-SUPPORT-1', employeeName: 'محمد أحمد الزهراني', jobTitle: 'أخصائي خدمات مساندة', department: 'الخدمات المشتركة', parentPositionId: 'TRM-SHARED-SERVICES', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-SUPPORT-2', employeeName: 'نبيل قائد الصغير', jobTitle: 'أخصائي خدمات مساندة', department: 'الخدمات المشتركة', parentPositionId: 'TRM-SHARED-SERVICES', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-SUSTAINABILITY', employeeName: 'مرام عبدالرحمن الأبيح', jobTitle: 'مدير إدارة الاستدامة والتطوع', department: 'الاستدامة والتطوع', parentPositionId: 'TRM-ASSISTANT-CEO', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-DONOR-RELATIONS', employeeName: 'عبدالله عمر با ناعمة', jobTitle: 'مدير علاقات مانحين', department: 'الاستدامة والتطوع', parentPositionId: 'TRM-SUSTAINABILITY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-MARKETING', employeeName: 'تركي محمد الأسمري', jobTitle: 'أخصائي علاقات عامة وتسويق', department: 'الاستدامة والتطوع', parentPositionId: 'TRM-SUSTAINABILITY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-PARTNERSHIPS', employeeName: 'روثانا إبراهيم الصاعدي', jobTitle: 'أخصائي شراكات', department: 'الاستدامة والتطوع', parentPositionId: 'TRM-SUSTAINABILITY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-VOLUNTEER', employeeName: 'شوق المطيري', jobTitle: 'أخصائي تطوع', department: 'الاستدامة والتطوع', parentPositionId: 'TRM-SUSTAINABILITY', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'TRM-INVESTMENT-PROJECTS', employeeName: null, jobTitle: 'مدير إدارة المشاريع الاستثمارية', department: 'المشاريع الاستثمارية', parentPositionId: 'TRM-ASSISTANT-CEO', employmentStatus: 'vacant', sourceStatus: 'not_provided' },
+            { id: 'TRM-INNOVATION', employeeName: 'محمد علي الشهري', jobTitle: 'أخصائي ابتكار / مهندس مشروع', department: 'المشاريع الاستثمارية', parentPositionId: 'TRM-INVESTMENT-PROJECTS', employmentStatus: 'acting', assignmentType: 'acting', sourceStatus: 'needs_confirmation' }
+          ],
+          WTH: [
+            { id: 'WTH-MANAGING-DIRECTOR', employeeName: 'د. عبدالله بن علي آل دربه', jobTitle: 'العضو المنتدب', department: 'الإدارة التنفيذية', parentPositionId: null, employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-PROJECTS', employeeName: 'علاء عبدالرحمن الحارثي', jobTitle: 'مدير إدارة المشاريع', department: 'إدارة المشاريع', parentPositionId: 'WTH-MANAGING-DIRECTOR', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-SECRETARY', employeeName: 'سلطان صالح الجهني', jobTitle: 'سكرتير تنفيذي', department: 'الإدارة التنفيذية', parentPositionId: 'WTH-MANAGING-DIRECTOR', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-ENGINEER-1', employeeName: 'عبدالهادي حبيب الله تركستاني', jobTitle: 'مهندس مشاريع', department: 'إدارة المشاريع', parentPositionId: 'WTH-PROJECTS', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-ENGINEER-2', employeeName: 'أحمد عبد الرحمن القرشي', jobTitle: 'مهندس مشاريع', department: 'إدارة المشاريع', parentPositionId: 'WTH-PROJECTS', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-ENGINEER-3', employeeName: 'منذر عبداللطيف الخميسي', jobTitle: 'مهندس مشاريع', department: 'إدارة المشاريع', parentPositionId: 'WTH-PROJECTS', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-ENGINEER-4', employeeName: 'يزيد بندر الغامدي', jobTitle: 'مهندس مشاريع', department: 'إدارة المشاريع', parentPositionId: 'WTH-PROJECTS', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-PROCUREMENT', employeeName: 'عوض عبدالله الأسمري', jobTitle: 'مدير العقود والمشتريات', department: 'العقود والمشتريات', parentPositionId: 'WTH-MANAGING-DIRECTOR', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' },
+            { id: 'WTH-FINANCE', employeeName: 'سلمان رده المالكي', jobTitle: 'مشرف الإدارة المالية', department: 'الإدارة المالية', parentPositionId: 'WTH-MANAGING-DIRECTOR', employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation' }
+          ],
+          GRS: [
+            { id: 'GRS-ENDOWMENT-DEVELOPMENT', employeeName: 'بندر عبدالله الصنعاني', jobTitle: 'مدير تطوير الأوقاف', department: 'تطوير الأوقاف', parentPositionId: null, employmentStatus: 'unconfirmed', sourceStatus: 'needs_confirmation', notes: 'ورد في الكشف أن مرجعيته الرئيس التنفيذي لترميم للتنمية' }
+          ]
+        }
+      };
+
+      // 2. Build Independent Persons Registry (No Duplicate Person Profiles)
+      const persons = new Map();
+      let personCounter = 1;
+      function getOrCreatePersonId(name) {
+        if (!name) return null;
+        for (const [pid, p] of persons.entries()) {
+          if (p.fullName === name) return pid;
+        }
+        const pid = 'PER-' + String(personCounter++).padStart(3, '0');
+        persons.set(pid, { id: pid, fullName: name });
+        return pid;
+      }
+
+      const positionsByEntity = {};
+      Object.keys(INITIAL_SPEC.entitiesData).forEach((entityId) => {
+        positionsByEntity[entityId] = INITIAL_SPEC.entitiesData[entityId].map((pos) => {
+          const personId = getOrCreatePersonId(pos.employeeName);
+          return Object.assign({}, pos, {
+            entityId,
+            personId,
+            archived: false,
+            assignmentType: pos.assignmentType || 'permanent'
+          });
+        });
+      });
+
+      // 3. Application State
+      const state = {
+        activeEntityId: 'TRM',
+        displayMode: 'full-chart',
+        searchQuery: '',
+        departmentFilter: 'ALL',
+        statusFilter: 'ACTIVE_ALL',
+        focusDepartment: '',
+        roleScope: 'ADMIN_ALL',
+        collapsedIds: new Set(),
+        cardOffsets: {},
+        currentEdges: [],
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        auditLogs: [
+          {
+            id: 'AUD-0001',
+            timestamp: '2026-12-13 07:00',
+            user: 'نظام التهيئة الأولي',
+            entityId: 'ALL',
+            operation: 'تهيئة البيانات الأولية',
+            targetId: 'TRM, WTH, GRS',
+            reason: 'تحميل بيانات الكيانات الثلاثة من مواصفات JSON المعتمدة (بحاجة للتأكيد)',
+            before: null,
+            after: { entitiesCount: 3, personsCount: persons.size }
+          }
+        ]
+      };
+
+      // 4. Governance & Permissions Helpers
+      function canEditActiveEntity() {
+        if (state.roleScope === 'ADMIN_ALL') return true;
+        if (state.roleScope === 'HR_TRM' && state.activeEntityId === 'TRM') return true;
+        if (state.roleScope === 'HR_WTH' && state.activeEntityId === 'WTH') return true;
+        return false;
+      }
+
+      function getRoleLabel() {
+        const sel = document.getElementById('role-scope-select');
+        return sel ? sel.options[sel.selectedIndex].text.replace('صلاحية: ', '') : 'مدير النظام';
+      }
+
+      function recordAudit(operation, targetId, beforeVal, afterVal, reason) {
+        const now = new Date();
+        const ts = now.toISOString().slice(0, 16).replace('T', ' ');
+        state.auditLogs.unshift({
+          id: 'AUD-' + String(state.auditLogs.length + 1).padStart(4, '0'),
+          timestamp: ts,
+          user: getRoleLabel(),
+          entityId: state.activeEntityId,
+          operation,
+          targetId,
+          reason: reason || 'إجراء إداري',
+          before: beforeVal,
+          after: afterVal
+        });
+        document.getElementById('audit-count-badge').textContent = state.auditLogs.length;
+        document.getElementById('last-updated-label').textContent = 'آخر تحديث: ' + ts;
+      }
+
+      function showToast(message, type) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const bgClass = type === 'error' ? 'bg-vacant-surface text-on-vacant-surface border-on-vacant-surface/20' : 'bg-primary text-on-primary border-primary';
+        toast.className = `pointer-events-auto px-gutter-lg py-gutter-sm rounded-lg border shadow-md font-label text-label-sm ${bgClass}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+        setTimeout(() => toast.remove(), 3200);
+      }
+
+      // 5. Helper Lookups
+      function getPersonName(personId) {
+        if (!personId) return null;
+        const p = persons.get(personId);
+        return p ? p.fullName : null;
+      }
+
+      function getPersonPositions(personId) {
+        const result = [];
+        Object.keys(positionsByEntity).forEach((eid) => {
+          positionsByEntity[eid].forEach((pos) => {
+            if (!pos.archived && pos.personId === personId) {
+              result.push(pos);
+            }
+          });
+        });
+        return result;
+      }
+
+      function getFilteredPositions() {
+        const list = positionsByEntity[state.activeEntityId] || [];
+        const q = state.searchQuery.trim().toLowerCase();
+        return list.filter((pos) => {
+          if (state.statusFilter === 'ARCHIVED') {
+            if (!pos.archived) return false;
+          } else {
+            if (pos.archived) return false;
+            if (state.statusFilter !== 'ACTIVE_ALL' && pos.employmentStatus !== state.statusFilter) return false;
+          }
+          if (state.displayMode === 'department-focus' && state.focusDepartment) {
+            if (pos.department !== state.focusDepartment) return false;
+          } else if (state.departmentFilter !== 'ALL' && pos.department !== state.departmentFilter) {
+            return false;
+          }
+          if (q) {
+            const pName = (getPersonName(pos.personId) || '').toLowerCase();
+            const match = pos.id.toLowerCase().includes(q) ||
+              pos.jobTitle.toLowerCase().includes(q) ||
+              pos.department.toLowerCase().includes(q) ||
+              pName.includes(q);
+            if (!match) return false;
+          }
+          return true;
+        });
+      }
+
+      // 6. Render Header Entity Tabs & Stats
+      function renderEntityTabs() {
+        const container = document.getElementById('entity-tabs');
+        container.innerHTML = '';
+        INITIAL_SPEC.entities.forEach((ent) => {
+          const isActive = ent.id === state.activeEntityId;
+          const activeCount = (positionsByEntity[ent.id] || []).filter(p => !p.archived).length;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.role = 'tab';
+          btn.setAttribute('aria-selected', String(isActive));
+          btn.className = isActive
+            ? 'inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-lg bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change'
+            : 'inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-lg text-on-surface-variant hover:bg-surface-container font-label text-label-lg transition-colors duration-state-change';
+
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = ent.name;
+
+          const countSpan = document.createElement('span');
+          countSpan.className = isActive
+            ? 'px-2 py-0.5 rounded-full bg-secondary text-on-secondary font-label text-label-sm tabular-nums'
+            : 'px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm tabular-nums';
+          countSpan.textContent = activeCount;
+
+          btn.appendChild(nameSpan);
+          btn.appendChild(countSpan);
+          btn.addEventListener('click', () => {
+            state.activeEntityId = ent.id;
+            state.departmentFilter = 'ALL';
+            state.focusDepartment = '';
+            state.collapsedIds.clear();
+            renderAll();
+            setTimeout(fitToScreen, 40);
+          });
+          container.appendChild(btn);
+        });
+
+        // Update stats
+        const allActive = (positionsByEntity[state.activeEntityId] || []).filter(p => !p.archived);
+        const actingCount = allActive.filter(p => p.employmentStatus === 'acting' || p.assignmentType === 'acting').length;
+        const vacantCount = allActive.filter(p => p.employmentStatus === 'vacant').length;
+        const archivedCount = (positionsByEntity[state.activeEntityId] || []).filter(p => p.archived).length;
+        document.getElementById('entity-stats').innerHTML = `
+          <span>إجمالي المناصب: <strong class="text-on-surface">${allActive.length}</strong></span>
+          <span>مكلف: <strong class="text-on-acting-surface">${actingCount}</strong></span>
+          <span>شاغر: <strong class="text-on-vacant-surface">${vacantCount}</strong></span>
+          <span>مؤرشف: <strong class="text-on-surface-variant">${archivedCount}</strong></span>
+        `;
+      }
+
+      function populateDepartmentSelectors() {
+        const list = (positionsByEntity[state.activeEntityId] || []).filter(p => !p.archived);
+        const depts = Array.from(new Set(list.map(p => p.department)));
+        const deptFilter = document.getElementById('department-filter');
+        const focusSelect = document.getElementById('dept-focus-select');
+
+        deptFilter.innerHTML = '<option value="ALL">جميع الإدارات</option>';
+        focusSelect.innerHTML = '';
+        depts.forEach((d) => {
+          const opt1 = document.createElement('option');
+          opt1.value = d;
+          opt1.textContent = d;
+          if (state.departmentFilter === d) opt1.selected = true;
+          deptFilter.appendChild(opt1);
+
+          const opt2 = document.createElement('option');
+          opt2.value = d;
+          opt2.textContent = d;
+          focusSelect.appendChild(opt2);
+        });
+        if (!state.focusDepartment && depts.length > 0) {
+          state.focusDepartment = depts[0];
+        }
+        focusSelect.value = state.focusDepartment;
+      }
+
+      // 7. Build Card Element (Flexible & Draggable)
+      function enableCardDragging(card, pos) {
+        let isDragging = false;
+        let hasMoved = false;
+        let startPointerX = 0;
+        let startPointerY = 0;
+        let baseOffsetX = 0;
+        let baseOffsetY = 0;
+        let currentDropTarget = null;
+
+        card.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button, select, input, [data-dept-link]')) return;
+          isDragging = true;
+          hasMoved = false;
+          startPointerX = e.clientX;
+          startPointerY = e.clientY;
+          const existing = state.cardOffsets[pos.id] || { x: 0, y: 0 };
+          baseOffsetX = existing.x;
+          baseOffsetY = existing.y;
+          card.classList.add('is-card-dragging');
+          card.setPointerCapture(e.pointerId);
+          e.stopPropagation();
+        });
+
+        card.addEventListener('pointermove', (e) => {
+          if (!isDragging) return;
+          const dx = (e.clientX - startPointerX) / (state.zoom || 1);
+          const dy = (e.clientY - startPointerY) / (state.zoom || 1);
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) hasMoved = true;
+          const nextX = baseOffsetX + dx;
+          const nextY = baseOffsetY + dy;
+          state.cardOffsets[pos.id] = { x: nextX, y: nextY };
+          card.style.transform = `translate(${nextX}px, ${nextY}px)`;
+          drawConnectors(state.currentEdges);
+
+          // Highlight potential drop target card for re-parenting
+          card.style.pointerEvents = 'none';
+          const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
+          card.style.pointerEvents = '';
+          const targetCard = elemBelow ? elemBelow.closest('.org-card') : null;
+          if (currentDropTarget && currentDropTarget !== targetCard) {
+            currentDropTarget.classList.remove('is-drop-target');
+            currentDropTarget = null;
+          }
+          if (targetCard && targetCard !== card && targetCard.dataset.posId !== pos.parentPositionId) {
+            currentDropTarget = targetCard;
+            currentDropTarget.classList.add('is-drop-target');
+          }
+        });
+
+        card.addEventListener('pointerup', (e) => {
+          if (!isDragging) return;
+          isDragging = false;
+          card.classList.remove('is-card-dragging');
+          if (currentDropTarget) {
+            const targetId = currentDropTarget.dataset.posId;
+            currentDropTarget.classList.remove('is-drop-target');
+            currentDropTarget = null;
+            if (hasMoved && targetId && targetId !== pos.id) {
+              if (!canEditActiveEntity()) {
+                showToast('صلاحيتك لا تسمح بتغيير التبعية الإدارية لهذا الكيان.', 'error');
+              } else {
+                // Prevent circular hierarchy
+                const list = positionsByEntity[state.activeEntityId] || [];
+                let cursor = list.find(p => p.id === targetId);
+                let isDescendant = false;
+                while (cursor && cursor.parentPositionId) {
+                  if (cursor.parentPositionId === pos.id) { isDescendant = true; break; }
+                  cursor = list.find(p => p.id === cursor.parentPositionId);
+                }
+                if (isDescendant) {
+                  showToast('لا يمكن ربط منصب بأحد المناصب التابعة له.', 'error');
+                } else {
+                  const beforeParent = pos.parentPositionId;
+                  pos.parentPositionId = targetId;
+                  delete state.cardOffsets[pos.id];
+                  recordAudit('تغيير التبعية بالسحب والإفلات', pos.id, { parentPositionId: beforeParent }, { parentPositionId: targetId }, 'إعادة ربط تبعية المنصب عبر المخطط الهرمي');
+                  showToast('تم نقل تبعية المنصب وتسجيلها في سجل التدقيق.');
+                  renderChart();
+                  return;
+                }
+              }
+            }
+          }
+        });
+      }
+
+      function createPositionCard(pos, hasChildren, childCount) {
+        const personName = getPersonName(pos.personId);
+        const isActing = pos.employmentStatus === 'acting' || pos.assignmentType === 'acting';
+        const isVacant = pos.employmentStatus === 'vacant';
+        const isUnconfirmed = pos.employmentStatus === 'unconfirmed' || pos.sourceStatus === 'needs_confirmation';
+
+        const card = document.createElement('article');
+        card.dataset.posId = pos.id;
+        card.className = 'org-card min-w-[220px] max-w-[255px] bg-surface-container-lowest border rounded-lg p-gutter-md shadow-sm transition-shadow duration-state-change hover:border-secondary relative ' +
+          (pos.parentPositionId === null ? 'border-primary border-2' : 'border-border-subtle');
+
+        const savedOffset = state.cardOffsets[pos.id];
+        if (savedOffset) {
+          card.style.transform = `translate(${savedOffset.x}px, ${savedOffset.y}px)`;
+        }
+
+        // Header row: Drag Handle + Status Badges + Edit Button
+        const badgesRow = document.createElement('div');
+        badgesRow.className = 'flex flex-wrap items-center justify-between gap-1 mb-gutter-sm';
+
+        const leftBadges = document.createElement('div');
+        leftBadges.className = 'flex flex-wrap items-center gap-1';
+
+        const dragIcon = document.createElement('span');
+        dragIcon.className = 'material-symbols-outlined text-title-md text-on-surface-variant/60 cursor-grab';
+        dragIcon.setAttribute('aria-hidden', 'true');
+        dragIcon.title = 'اسحب لتغيير مكان البطاقة أو إفلاتها على منصب آخر لتغيير التبعية';
+        dragIcon.textContent = 'drag_indicator';
+        leftBadges.appendChild(dragIcon);
+
+        if (isActing) {
+          const b = document.createElement('span');
+          b.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-acting-surface text-on-acting-surface font-label text-label-sm';
+          b.textContent = 'مكلف';
+          leftBadges.appendChild(b);
+        }
+        if (isVacant) {
+          const b = document.createElement('span');
+          b.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-vacant-surface text-on-vacant-surface font-label text-label-sm';
+          b.textContent = 'شاغر';
+          leftBadges.appendChild(b);
+        } else if (pos.employmentStatus === 'active') {
+          const b = document.createElement('span');
+          b.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-success-surface text-on-success-surface font-label text-label-sm';
+          b.textContent = 'نشط';
+          leftBadges.appendChild(b);
+        } else if (isUnconfirmed && !isActing) {
+          const b = document.createElement('span');
+          b.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-unconfirmed-surface text-on-unconfirmed-surface font-label text-label-sm';
+          b.textContent = 'بحاجة لتأكيد';
+          leftBadges.appendChild(b);
+        }
+
+        if (pos.personId) {
+          const held = getPersonPositions(pos.personId);
+          if (held.length > 1) {
+            const multi = document.createElement('span');
+            multi.className = 'inline-flex items-center px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tabular-nums';
+            multi.title = held.map(h => h.jobTitle + ' (' + h.entityId + ')').join(' | ');
+            multi.textContent = held.length + ' مناصب';
+            leftBadges.appendChild(multi);
+          }
+        }
+
+        badgesRow.appendChild(leftBadges);
+
+        // Edit button
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.setAttribute('aria-label', 'تعديل المنصب ' + pos.jobTitle);
+        editBtn.className = 'w-7 h-7 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant hover:text-primary';
+        editBtn.innerHTML = '<span class="material-symbols-outlined text-title-md" aria-hidden="true">edit</span>';
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openPositionModal('edit', pos.id);
+        });
+        badgesRow.appendChild(editBtn);
+        card.appendChild(badgesRow);
+
+        // Employee Name (15px clear font)
+        const nameEl = document.createElement('h3');
+        nameEl.className = 'font-title text-title-md mb-0.5 ' + (personName ? 'text-on-surface' : (isVacant ? 'text-on-vacant-surface' : 'text-on-surface-variant'));
+        nameEl.textContent = personName ? personName : (isVacant ? 'شاغر' : 'الاسم غير محدد');
+        card.appendChild(nameEl);
+
+        // Job Title (12px clear font)
+        const titleEl = document.createElement('p');
+        titleEl.className = 'font-body text-body-sm text-on-surface-variant mb-gutter-sm';
+        titleEl.textContent = pos.jobTitle;
+        card.appendChild(titleEl);
+
+        // Footer: Department + ID
+        const footer = document.createElement('div');
+        footer.className = 'flex items-center justify-between gap-2 pt-gutter-sm border-t border-border-subtle';
+
+        const deptBtn = document.createElement('button');
+        deptBtn.type = 'button';
+        deptBtn.dataset.deptLink = 'true';
+        deptBtn.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer';
+        deptBtn.title = 'اضغط لفتح شجرة هذه الإدارة فقط';
+        deptBtn.innerHTML = `<span class="material-symbols-outlined text-body-sm" aria-hidden="true">account_tree</span><span>${pos.department}</span>`;
+        deptBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDepartmentTree(pos.department);
+        });
+
+        const idSpan = document.createElement('span');
+        idSpan.className = 'font-mono text-mono-sm text-on-surface-variant';
+        idSpan.textContent = pos.id;
+
+        footer.appendChild(deptBtn);
+        footer.appendChild(idSpan);
+        card.appendChild(footer);
+
+        // Expand/Collapse Branch Button on the bottom edge (Top-to-Bottom branching)
+        if (hasChildren) {
+          const isCollapsed = state.collapsedIds.has(pos.id);
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.setAttribute('aria-label', isCollapsed ? 'توسيع الفرع' : 'طي الفرع');
+          toggleBtn.className = 'absolute -bottom-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-surface-container-lowest border border-secondary text-secondary shadow-sm flex items-center justify-center font-label text-label-sm hover:bg-secondary hover:text-on-secondary transition-colors z-20 tabular-nums';
+          toggleBtn.textContent = isCollapsed ? '+' + childCount : '−';
+          toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.collapsedIds.has(pos.id)) state.collapsedIds.delete(pos.id);
+            else state.collapsedIds.add(pos.id);
+            renderChart();
+          });
+          card.appendChild(toggleBtn);
+        }
+
+        enableCardDragging(card, pos);
+        return card;
+      }
+
+      // 8. Render Top-to-Bottom Hierarchical Tree & SVG Connectors
+      function renderChart() {
+        const treeRoot = document.getElementById('chart-tree-root');
+        const svg = document.getElementById('chart-connectors');
+        treeRoot.innerHTML = '';
+        svg.innerHTML = '';
+
+        const filtered = getFilteredPositions();
+        if (filtered.length === 0) {
+          treeRoot.innerHTML = '<div class="p-8 bg-surface-container-lowest border border-border-subtle rounded-xl text-on-surface-variant font-body text-body-md">لا توجد مناصب مطابقة لمعايير البحث أو التصفية الحالية.</div>';
+          return;
+        }
+
+        const visibleIds = new Set(filtered.map(p => p.id));
+        const childrenMap = new Map();
+        filtered.forEach((p) => {
+          const pid = (p.parentPositionId && visibleIds.has(p.parentPositionId)) ? p.parentPositionId : '__ROOT__';
+          if (!childrenMap.has(pid)) childrenMap.set(pid, []);
+          childrenMap.get(pid).push(p);
+        });
+
+        const edges = [];
+
+        function buildSubtree(pos) {
+          const col = document.createElement('div');
+          col.className = 'flex flex-col items-center gap-12'; // Top-to-Bottom: parent on TOP, children BELOW
+
+          const children = childrenMap.get(pos.id) || [];
+          const card = createPositionCard(pos, children.length > 0, children.length);
+          col.appendChild(card);
+
+          if (children.length > 0 && !state.collapsedIds.has(pos.id)) {
+            const childrenRow = document.createElement('div');
+            childrenRow.className = 'flex flex-row items-start justify-center gap-6';
+            children.forEach((child) => {
+              const childResult = buildSubtree(child);
+              edges.push({ parentCard: card, childCard: childResult.card });
+              childrenRow.appendChild(childResult.el);
+            });
+            col.appendChild(childrenRow);
+          }
+
+          return { el: col, card };
+        }
+
+        const roots = childrenMap.get('__ROOT__') || [];
+        const rootsRow = document.createElement('div');
+        rootsRow.className = 'flex flex-row items-start justify-center gap-10';
+        roots.forEach((r) => {
+          const res = buildSubtree(r);
+          rootsRow.appendChild(res.el);
+        });
+        treeRoot.appendChild(rootsRow);
+
+        state.currentEdges = edges;
+        // Draw SVG connectors after DOM layout
+        requestAnimationFrame(() => drawConnectors(edges));
+      }
+
+      function drawConnectors(edges) {
+        const stage = document.getElementById('chart-stage');
+        const svg = document.getElementById('chart-connectors');
+        const stageRect = stage.getBoundingClientRect();
+        const scale = state.zoom || 1;
+        svg.setAttribute('width', stage.scrollWidth);
+        svg.setAttribute('height', stage.scrollHeight);
+        svg.innerHTML = '';
+
+        edges.forEach(({ parentCard, childCard }) => {
+          const pRect = parentCard.getBoundingClientRect();
+          const cRect = childCard.getBoundingClientRect();
+
+          // Top-to-Bottom: connect bottom-center of parent to top-center of child
+          const startX = (pRect.left + pRect.width / 2 - stageRect.left) / scale;
+          const startY = (pRect.bottom - stageRect.top) / scale;
+          const endX = (cRect.left + cRect.width / 2 - stageRect.left) / scale;
+          const endY = (cRect.top - stageRect.top) / scale;
+          const midY = (startY + endY) / 2;
+
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`);
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', '#167D78');
+          path.setAttribute('stroke-opacity', '0.5');
+          path.setAttribute('stroke-width', '2');
+          svg.appendChild(path);
+        });
+      }
+
+      // 9. Render List View
+      function renderList() {
+        const tbody = document.getElementById('list-table-body');
+        tbody.innerHTML = '';
+        const items = getFilteredPositions();
+
+        if (items.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center text-on-surface-variant">لا توجد سجلات مطابقة.</td></tr>';
+          return;
+        }
+
+        const allEntityPos = positionsByEntity[state.activeEntityId] || [];
+        items.forEach((pos) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-surface-container-low transition-colors';
+          const personName = getPersonName(pos.personId);
+          const parentPos = allEntityPos.find(p => p.id === pos.parentPositionId);
+
+          let statusBadge = '<span class="px-2 py-0.5 rounded-full bg-unconfirmed-surface text-on-unconfirmed-surface font-label text-label-sm">غير مؤكد</span>';
+          if (pos.archived) statusBadge = '<span class="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm">مؤرشف</span>';
+          else if (pos.employmentStatus === 'acting' || pos.assignmentType === 'acting') statusBadge = '<span class="px-2 py-0.5 rounded-full bg-acting-surface text-on-acting-surface font-label text-label-sm">مكلف</span>';
+          else if (pos.employmentStatus === 'vacant') statusBadge = '<span class="px-2 py-0.5 rounded-full bg-vacant-surface text-on-vacant-surface font-label text-label-sm">شاغر</span>';
+          else if (pos.employmentStatus === 'active') statusBadge = '<span class="px-2 py-0.5 rounded-full bg-success-surface text-on-success-surface font-label text-label-sm">نشط</span>';
+
+          tr.innerHTML = `
+            <td class="py-gutter-md px-gutter-lg font-mono text-mono-sm text-on-surface-variant">${pos.id}</td>
+            <td class="py-gutter-md px-gutter-lg font-title text-title-md text-on-surface">${personName || (pos.employmentStatus === 'vacant' ? 'شاغر' : 'الاسم غير محدد')}</td>
+            <td class="py-gutter-md px-gutter-lg">${pos.jobTitle}</td>
+            <td class="py-gutter-md px-gutter-lg">${pos.department}</td>
+            <td class="py-gutter-md px-gutter-lg text-on-surface-variant">${parentPos ? parentPos.jobTitle : '— أعلى الهرم —'}</td>
+            <td class="py-gutter-md px-gutter-lg">${statusBadge}</td>
+            <td class="py-gutter-md px-gutter-lg"></td>
+          `;
+
+          const actionCell = tr.lastElementChild;
+          if (pos.archived) {
+            const restoreBtn = document.createElement('button');
+            restoreBtn.type = 'button';
+            restoreBtn.className = 'px-2.5 py-1 rounded bg-secondary text-on-secondary font-label text-label-sm';
+            restoreBtn.textContent = 'استعادة';
+            restoreBtn.addEventListener('click', () => restorePosition(pos.id));
+            actionCell.appendChild(restoreBtn);
+          } else {
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'px-2.5 py-1 rounded border border-border-subtle hover:bg-surface-container font-label text-label-sm text-primary';
+            editBtn.textContent = 'إدارة';
+            editBtn.addEventListener('click', () => openPositionModal('edit', pos.id));
+            actionCell.appendChild(editBtn);
+          }
+          tbody.appendChild(tr);
+        });
+      }
+
+      // 10. Display Mode Switcher
+      function setDisplayMode(mode) {
+        state.displayMode = mode;
+        document.querySelectorAll('.mode-tab').forEach((btn) => {
+          const active = btn.dataset.mode === mode;
+          btn.setAttribute('aria-selected', String(active));
+          btn.className = active
+            ? 'mode-tab inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded bg-secondary text-on-secondary font-label text-label-sm transition-colors duration-state-change'
+            : 'mode-tab inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded text-on-surface-variant hover:bg-surface-container-high font-label text-label-sm transition-colors duration-state-change';
+        });
+
+        const chartContainer = document.getElementById('chart-view-container');
+        const listContainer = document.getElementById('list-view-container');
+        const deptBanner = document.getElementById('dept-focus-banner');
+
+        if (mode === 'employee-list') {
+          chartContainer.hidden = true;
+          listContainer.hidden = false;
+          renderList();
+        } else {
+          chartContainer.hidden = false;
+          listContainer.hidden = true;
+          deptBanner.hidden = (mode !== 'department-focus');
+          populateDepartmentSelectors();
+          if (mode === 'department-focus' && state.focusDepartment) {
+            const deptPositions = (positionsByEntity[state.activeEntityId] || []).filter(p => !p.archived && p.department === state.focusDepartment);
+            const metaEl = document.getElementById('dept-focus-meta');
+            if (metaEl) metaEl.textContent = `(${deptPositions.length} مناصب في هذه الإدارة)`;
+          }
+          renderChart();
+          setTimeout(fitToScreen, 30);
+        }
+      }
+
+      function openDepartmentTree(deptName) {
+        if (!deptName) return;
+        state.focusDepartment = deptName;
+        state.departmentFilter = deptName;
+        state.collapsedIds.clear();
+        state.cardOffsets = {};
+        setDisplayMode('department-focus');
+      }
+
+      // 11. Pan & Zoom Controls
+      function applyTransform() {
+        const stage = document.getElementById('chart-stage');
+        stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.zoom})`;
+        document.getElementById('zoom-level-label').textContent = Math.round(state.zoom * 100) + '%';
+      }
+
+      function fitToScreen() {
+        const viewport = document.getElementById('chart-viewport');
+        const stage = document.getElementById('chart-stage');
+        if (!viewport || !stage || stage.scrollWidth === 0) return;
+        const vw = viewport.clientWidth - 48;
+        const vh = viewport.clientHeight - 48;
+        const scaleX = vw / stage.scrollWidth;
+        const scaleY = vh / stage.scrollHeight;
+        state.zoom = Math.max(0.35, Math.min(1, Math.min(scaleX, scaleY)));
+        state.panX = 0;
+        state.panY = 0;
+        applyTransform();
+      }
+
+      function initPanZoom() {
+        const viewport = document.getElementById('chart-viewport');
+        let dragging = false;
+        let startX = 0;
+        let startY = 0;
+
+        viewport.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button, select, input, article')) return;
+          dragging = true;
+          startX = e.clientX - state.panX;
+          startY = e.clientY - state.panY;
+          viewport.classList.add('is-panning');
+          viewport.setPointerCapture(e.pointerId);
+        });
+
+        viewport.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          state.panX = e.clientX - startX;
+          state.panY = e.clientY - startY;
+          applyTransform();
+        });
+
+        viewport.addEventListener('pointerup', () => {
+          dragging = false;
+          viewport.classList.remove('is-panning');
+        });
+
+        viewport.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.08 : -0.08;
+          state.zoom = Math.max(0.3, Math.min(1.8, state.zoom + delta));
+          applyTransform();
+        }, { passive: false });
+
+        document.getElementById('btn-zoom-in').addEventListener('click', () => {
+          state.zoom = Math.min(1.8, state.zoom + 0.12);
+          applyTransform();
+        });
+        document.getElementById('btn-zoom-out').addEventListener('click', () => {
+          state.zoom = Math.max(0.3, state.zoom - 0.12);
+          applyTransform();
+        });
+        document.getElementById('btn-reset-zoom').addEventListener('click', () => {
+          state.zoom = 1;
+          state.panX = 0;
+          state.panY = 0;
+          applyTransform();
+        });
+        document.getElementById('btn-fit-screen').addEventListener('click', fitToScreen);
+        document.getElementById('btn-reset-layout').addEventListener('click', () => {
+          state.cardOffsets = {};
+          renderChart();
+          setTimeout(fitToScreen, 30);
+          showToast('تمت إعادة ترتيب البطاقات تلقائياً.');
+        });
+      }
+
+      // 12. Position CRUD Modals
+      function openPositionModal(mode, posId) {
+        if (!canEditActiveEntity()) {
+          showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
+          return;
+        }
+        const modal = document.getElementById('position-modal');
+        const list = positionsByEntity[state.activeEntityId] || [];
+
+        // Populate parent & person selects
+        const parentSel = document.getElementById('pos-parent');
+        parentSel.innerHTML = '<option value="">— منصب قيادي أعلى (بدون مرجع) —</option>';
+        list.filter(p => !p.archived && p.id !== posId).forEach((p) => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `${p.jobTitle} (${p.id})`;
+          parentSel.appendChild(opt);
+        });
+
+        const personSel = document.getElementById('pos-person');
+        personSel.innerHTML = '<option value="">— شاغر / غير محدد —</option>';
+        persons.forEach((p) => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.fullName;
+          personSel.appendChild(opt);
+        });
+
+        document.getElementById('form-mode').value = mode;
+        document.getElementById('pos-reason').value = '';
+
+        if (mode === 'add') {
+          document.getElementById('position-modal-title').textContent = 'إضافة منصب وظيفي جديد';
+          document.getElementById('pos-id').disabled = false;
+          document.getElementById('pos-id').value = state.activeEntityId + '-POS-' + (list.length + 1);
+          document.getElementById('pos-dept').value = '';
+          document.getElementById('pos-title').value = '';
+          document.getElementById('pos-parent').value = '';
+          document.getElementById('pos-person').value = '';
+          document.getElementById('pos-status').value = 'vacant';
+          document.getElementById('pos-assignment-type').value = 'permanent';
+          document.getElementById('pos-notes').value = '';
+          document.getElementById('edit-extra-actions').hidden = true;
+        } else {
+          const pos = list.find(p => p.id === posId);
+          if (!pos) return;
+          document.getElementById('position-modal-title').textContent = 'تعديل المنصب: ' + pos.jobTitle;
+          document.getElementById('form-original-id').value = pos.id;
+          document.getElementById('pos-id').value = pos.id;
+          document.getElementById('pos-id').disabled = true;
+          document.getElementById('pos-dept').value = pos.department;
+          document.getElementById('pos-title').value = pos.jobTitle;
+          document.getElementById('pos-parent').value = pos.parentPositionId || '';
+          document.getElementById('pos-person').value = pos.personId || '';
+          document.getElementById('pos-status').value = pos.employmentStatus;
+          document.getElementById('pos-assignment-type').value = pos.assignmentType || 'permanent';
+          document.getElementById('pos-notes').value = pos.notes || '';
+          document.getElementById('edit-extra-actions').hidden = false;
+        }
+        modal.showModal();
+      }
+
+      function restorePosition(posId) {
+        if (!canEditActiveEntity()) {
+          showToast('صلاحيتك لا تسمح باستعادة سجلات هذا الكيان.', 'error');
+          return;
+        }
+        const pos = (positionsByEntity[state.activeEntityId] || []).find(p => p.id === posId);
+        if (!pos) return;
+        const before = { archived: true };
+        pos.archived = false;
+        recordAudit('استعادة منصب مؤرشف', pos.id, before, { archived: false }, 'استعادة من الأرشيف');
+        showToast('تمت استعادة المنصب بنجاح وتسجيله في التدقيق.');
+        renderAll();
+      }
+
+      // 13. Event Listeners
+      document.getElementById('position-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const mode = document.getElementById('form-mode').value;
+        const id = document.getElementById('pos-id').value.trim();
+        const dept = document.getElementById('pos-dept').value.trim();
+        const title = document.getElementById('pos-title').value.trim();
+        const parentId = document.getElementById('pos-parent').value || null;
+        const personId = document.getElementById('pos-person').value || null;
+        const status = document.getElementById('pos-status').value;
+        const assignType = document.getElementById('pos-assignment-type').value;
+        const notes = document.getElementById('pos-notes').value.trim();
+        const reason = document.getElementById('pos-reason').value.trim();
+
+        const list = positionsByEntity[state.activeEntityId];
+        if (mode === 'add') {
+          if (list.some(p => p.id === id)) {
+            showToast('معرف المنصب موجود مسبقاً في هذا الكيان.', 'error');
+            return;
+          }
+          const newPos = {
+            id, entityId: state.activeEntityId, personId, employeeName: getPersonName(personId),
+            jobTitle: title, department: dept, parentPositionId: parentId,
+            employmentStatus: status, assignmentType: assignType, notes,
+            sourceStatus: 'confirmed', archived: false
+          };
+          list.push(newPos);
+          recordAudit('إضافة منصب', id, null, newPos, reason);
+          showToast('تمت إضافة المنصب وتسجيله في سجل التدقيق.');
+        } else {
+          const origId = document.getElementById('form-original-id').value;
+          const pos = list.find(p => p.id === origId);
+          if (pos) {
+            const before = Object.assign({}, pos);
+            pos.department = dept;
+            pos.jobTitle = title;
+            pos.parentPositionId = parentId;
+            pos.personId = personId;
+            pos.employeeName = getPersonName(personId);
+            pos.employmentStatus = status;
+            pos.assignmentType = assignType;
+            pos.notes = notes;
+            recordAudit('تعديل منصب / تبعية', pos.id, before, Object.assign({}, pos), reason);
+            showToast('تم حفظ التعديلات وتسجيلها في سجل التدقيق.');
+          }
+        }
+        document.getElementById('position-modal').close();
+        renderAll();
+      });
+
+      document.getElementById('btn-detach-emp').addEventListener('click', () => {
+        const origId = document.getElementById('form-original-id').value;
+        const pos = (positionsByEntity[state.activeEntityId] || []).find(p => p.id === origId);
+        if (!pos) return;
+        const before = { personId: pos.personId, employeeName: getPersonName(pos.personId), employmentStatus: pos.employmentStatus };
+        pos.personId = null;
+        pos.employeeName = null;
+        pos.employmentStatus = 'vacant';
+        recordAudit('فصل موظف عن المنصب (مع بقاء ملف الشخص)', pos.id, before, { personId: null, employmentStatus: 'vacant' }, document.getElementById('pos-reason').value.trim() || 'فصل الارتباط الوظيفي');
+        document.getElementById('position-modal').close();
+        showToast('تم فصل الموظف عن المنصب دون حذف ملفه الشخصي.');
+        renderAll();
+      });
+
+      document.getElementById('btn-archive-pos').addEventListener('click', () => {
+        const origId = document.getElementById('form-original-id').value;
+        const pos = (positionsByEntity[state.activeEntityId] || []).find(p => p.id === origId);
+        if (!pos) return;
+        pos.archived = true;
+        recordAudit('أرشفة منصب', pos.id, { archived: false }, { archived: true }, document.getElementById('pos-reason').value.trim() || 'أرشفة المنصب');
+        document.getElementById('position-modal').close();
+        showToast('تمت أرشفة المنصب ويمكن استعادته من تصفية المؤرشف.');
+        renderAll();
+      });
+
+      document.getElementById('btn-delete-pos').addEventListener('click', () => {
+        const origId = document.getElementById('form-original-id').value;
+        const list = positionsByEntity[state.activeEntityId] || [];
+        const hasChildren = list.some(p => !p.archived && p.parentPositionId === origId);
+        if (hasChildren) {
+          showToast('لا يمكن حذف منصب لديه مناصب تابعة نشطة. قم بتغيير التبعية أولاً.', 'error');
+          return;
+        }
+        const idx = list.findIndex(p => p.id === origId);
+        if (idx > -1) {
+          const removed = list.splice(idx, 1)[0];
+          recordAudit('حذف منصب بضوابط', origId, removed, null, document.getElementById('pos-reason').value.trim() || 'حذف معتمد');
+          document.getElementById('position-modal').close();
+          showToast('تم حذف المنصب مع الاحتفاظ بملفات الأشخاص وسجل التدقيق.');
+          renderAll();
+        }
+      });
+
+      document.getElementById('btn-add-position').addEventListener('click', () => openPositionModal('add'));
+      document.getElementById('role-scope-select').addEventListener('change', (e) => {
+        state.roleScope = e.target.value;
+        showToast('تم تحديث نطاق الصلاحية إلى: ' + getRoleLabel());
+      });
+
+      document.getElementById('search-input').addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderActiveView();
+      });
+      document.getElementById('department-filter').addEventListener('change', (e) => {
+        state.departmentFilter = e.target.value;
+        if (state.displayMode !== 'employee-list') {
+          if (e.target.value === 'ALL') {
+            setDisplayMode('full-chart');
+          } else {
+            openDepartmentTree(e.target.value);
+          }
+        } else {
+          renderActiveView();
+        }
+      });
+      document.getElementById('status-filter').addEventListener('change', (e) => {
+        state.statusFilter = e.target.value;
+        if (state.statusFilter === 'ARCHIVED') setDisplayMode('employee-list');
+        else renderActiveView();
+      });
+      document.getElementById('dept-focus-select').addEventListener('change', (e) => {
+        openDepartmentTree(e.target.value);
+      });
+      document.getElementById('btn-exit-dept-focus').addEventListener('click', () => {
+        state.departmentFilter = 'ALL';
+        state.cardOffsets = {};
+        setDisplayMode('full-chart');
+      });
+
+      document.querySelectorAll('.mode-tab').forEach((btn) => {
+        btn.addEventListener('click', () => setDisplayMode(btn.dataset.mode));
+      });
+
+      // Persons Directory Modal
+      function renderPersonsList() {
+        const container = document.getElementById('persons-list-container');
+        container.innerHTML = '';
+        persons.forEach((p) => {
+          const held = getPersonPositions(p.id);
+          const row = document.createElement('div');
+          row.className = 'p-gutter-md flex flex-wrap items-center justify-between gap-2';
+          row.innerHTML = `
+            <div>
+              <div class="font-title text-title-md text-on-surface">${p.fullName}</div>
+              <div class="font-mono text-mono-sm text-on-surface-variant">${p.id}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              ${held.length ? held.map(h => `<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant font-label text-label-sm">${h.entityId}: ${h.jobTitle}</span>`).join('') : '<span class="text-on-surface-variant font-body text-body-sm">غير مرتبط بمنصب حالياً</span>'}
+            </div>
+          `;
+          container.appendChild(row);
+        });
+      }
+
+      document.getElementById('btn-persons-dir').addEventListener('click', () => {
+        renderPersonsList();
+        document.getElementById('persons-modal').showModal();
+      });
+
+      document.getElementById('add-person-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('new-person-name').value.trim();
+        if (!name) return;
+        const pid = getOrCreatePersonId(name);
+        document.getElementById('new-person-name').value = '';
+        recordAudit('إضافة ملف شخص مستقل', pid, null, { id: pid, fullName: name }, 'إضافة موظف جديد بصلاحية الموارد البشرية');
+        renderPersonsList();
+        showToast('تمت إضافة الموظف إلى السجل المستقل.');
+      });
+
+      // Audit Log Modal
+      document.getElementById('btn-audit-log').addEventListener('click', () => {
+        const list = document.getElementById('audit-log-list');
+        list.innerHTML = '';
+        state.auditLogs.forEach((entry) => {
+          const item = document.createElement('div');
+          item.className = 'bg-surface-container-lowest border border-border-subtle rounded-lg p-gutter-md space-y-1';
+          item.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-label text-label-lg text-primary">${entry.operation} — <span class="font-mono text-mono-sm">${entry.targetId}</span></span>
+              <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${entry.timestamp}</span>
+            </div>
+            <div class="font-body text-body-sm text-on-surface-variant">المنفذ: <strong>${entry.user}</strong> | الكيان: <strong>${entry.entityId}</strong> | السبب: ${entry.reason}</div>
+          `;
+          list.appendChild(item);
+        });
+        document.getElementById('audit-modal').showModal();
+      });
+
+      // Export / Import / Print
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        document.getElementById('json-modal-title').textContent = 'تصدير بيانات الكيان (' + state.activeEntityId + ')';
+        document.getElementById('json-textarea').value = JSON.stringify({
+          entityId: state.activeEntityId,
+          exportedAt: new Date().toISOString(),
+          positions: positionsByEntity[state.activeEntityId]
+        }, null, 2);
+        document.getElementById('btn-apply-import').hidden = true;
+        document.getElementById('json-modal').showModal();
+      });
+
+      document.getElementById('btn-import-json').addEventListener('click', () => {
+        if (!canEditActiveEntity()) {
+          showToast('صلاحيتك لا تسمح بالاستيراد لهذا الكيان.', 'error');
+          return;
+        }
+        document.getElementById('json-modal-title').textContent = 'استيراد بيانات JSON للكيان (' + state.activeEntityId + ')';
+        document.getElementById('json-textarea').value = '';
+        document.getElementById('btn-apply-import').hidden = false;
+        document.getElementById('json-modal').showModal();
+      });
+
+      document.getElementById('btn-apply-import').addEventListener('click', () => {
+        try {
+          const parsed = JSON.parse(document.getElementById('json-textarea').value);
+          if (!Array.isArray(parsed.positions)) throw new Error('Invalid format');
+          const beforeCount = positionsByEntity[state.activeEntityId].length;
+          positionsByEntity[state.activeEntityId] = parsed.positions.map(p => Object.assign({}, p, {
+            entityId: state.activeEntityId,
+            personId: getOrCreatePersonId(p.employeeName),
+            archived: Boolean(p.archived)
+          }));
+          recordAudit('استيراد بيانات JSON', state.activeEntityId, { count: beforeCount }, { count: parsed.positions.length }, 'استيراد بيانات معتمدة');
+          document.getElementById('json-modal').close();
+          showToast('تم استيراد البيانات بنجاح.');
+          renderAll();
+        } catch (err) {
+          showToast('صيغة JSON غير صالحة. يرجى التحقق من مصفوفة positions.', 'error');
+        }
+      });
+
+      document.getElementById('btn-print').addEventListener('click', () => window.print());
+
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const dlg = document.getElementById(btn.dataset.closeModal);
+          if (dlg) dlg.close();
+        });
+      });
+
+      function renderActiveView() {
+        if (state.displayMode === 'employee-list') renderList();
+        else renderChart();
+      }
+
+      function renderAll() {
+        renderEntityTabs();
+        populateDepartmentSelectors();
+        renderActiveView();
+        document.getElementById('audit-count-badge').textContent = state.auditLogs.length;
+      }
+
+      // Initialize
+      initPanZoom();
+      renderAll();
+      setTimeout(fitToScreen, 60);
+    })();
+  </script>
+
+
+</body></html>
