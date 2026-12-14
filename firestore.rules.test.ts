@@ -13,12 +13,12 @@ import {
 
 const rulesSource = fs.readFileSync(new URL('./firestore.rules', import.meta.url), 'utf8');
 
-test('firestore.rules enforces all mandatory security pillars', () => {
+test('firestore.rules enforces all mandatory schema and integrity pillars', () => {
   // Pillar 0: Default Deny
   assert.match(rulesSource, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
-  // Pillar 1: Verified bootstrap email + RBAC
-  assert.match(rulesSource, /request\.auth\.token\.email_verified == true/);
-  assert.match(rulesSource, /noor1saleh1@gmail\.com/);
+  // Pillar 1: Known entity whitelist & locked admins table
+  assert.match(rulesSource, /entityId in \['TRM', 'WTH', 'GRS'\]/);
+  assert.match(rulesSource, /match \/admins\/\{uid\}\s*\{\s*allow read, write: if false;/);
   // Pillar 2: Strict hasAll / hasOnly schema enforcement
   assert.match(rulesSource, /data\.keys\(\)\.hasAll/);
   assert.match(rulesSource, /data\.keys\(\)\.hasOnly/);

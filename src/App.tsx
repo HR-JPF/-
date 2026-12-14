@@ -1,4 +1,3 @@
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuditModal } from './components/AuditModal';
 import { EmployeeListView } from './components/EmployeeListView';
@@ -10,10 +9,8 @@ import { PersonsModal } from './components/PersonsModal';
 import { PositionModal } from './components/PositionModal';
 import { Toolbar } from './components/Toolbar';
 import { createInitialStoreState, INITIAL_SPEC, ROLE_SCOPE_OPTIONS } from './data/initialSpec';
-import { auth, googleProvider } from './firebase';
 import {
   addPersonToCloud,
-  resolveServerRoleScope,
   saveEntityTreeToCloud,
   subscribeOrgCloudData,
 } from './services/orgFirestore';
@@ -91,11 +88,7 @@ export default function App() {
   const dirtyEntitiesRef = useRef<Set<EntityId>>(dirtyEntities);
   dirtyEntitiesRef.current = dirtyEntities;
 
-  // Firebase Auth & RBAC state
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [serverRoleScope, setServerRoleScope] = useState<RoleScope>('VIEWER');
-  const [roleScope, setRoleScope] = useState<RoleScope>('VIEWER');
+  const [roleScope, setRoleScope] = useState<RoleScope>('ADMIN_ALL');
   const [isSaving, setIsSaving] = useState(false);
 
   // Track cloud document IDs so batch saves only delete removed positions and create new persons
@@ -138,38 +131,7 @@ export default function App() {
     }, 3600);
   }, []);
 
-  // Auth listener
-  useEffect(() => {
-    let active = true;
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (!active) return;
-      setAuthUser(user);
-      if (!user) {
-        setServerRoleScope('VIEWER');
-        setRoleScope('VIEWER');
-        setAuthLoading(false);
-        return;
-      }
-      try {
-        const resolved = await resolveServerRoleScope(user);
-        if (!active) return;
-        setServerRoleScope(resolved);
-        setRoleScope(resolved);
-      } catch {
-        if (!active) return;
-        setServerRoleScope('VIEWER');
-        setRoleScope('VIEWER');
-      } finally {
-        if (active) setAuthLoading(false);
-      }
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-
-  // Real-time Firestore cloud sync (public read for all visitors + live updates across devices)
+  // Real-time Firestore cloud sync (open live updates across all visitors and devices)
   useEffect(() => {
     const unsubscribe = subscribeOrgCloudData({
       onEntities: ({ entities, collapsedByEntity, savedEntityIds, latestUpdatedAt }) => {
@@ -254,51 +216,14 @@ export default function App() {
     };
   }, [showToast]);
 
-  const handleSignIn = useCallback(async () => {
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const resolved = await resolveServerRoleScope(result.user);
-      setServerRoleScope(resolved);
-      setRoleScope(resolved);
-      if (resolved === 'VIEWER') {
-        showToast('تم تسجيل الدخول بوضع العرض فقط (الحساب غير مضاف لقائمة المحررين).', 'info');
-      } else {
-        showToast(`مرحباً ${result.user.displayName || result.user.email} — يمكنك الآن التعديل والحفظ السحابي.`);
-      }
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user') return;
-      if (code === 'auth/unauthorized-domain') {
-        showToast('يرجى إضافة هذا النطاق في إعدادات Authorized Domains داخل Firebase Console.', 'error');
-        return;
-      }
-      showToast('تعذر إتمام تسجيل الدخول بحساب Google. يرجى المحاولة مرة أخرى.', 'error');
-    }
-  }, [showToast]);
-
-  const handleSignOut = useCallback(async () => {
-    try {
-      await signOut(auth);
-      setServerRoleScope('VIEWER');
-      setRoleScope('VIEWER');
-      showToast('تم تسجيل الخروج بنجاح.');
-    } catch {
-      showToast('تعذر تسجيل الخروج حالياً.', 'error');
-    }
-  }, [showToast]);
-
   const canEditActiveEntity = useCallback(
-    () => Boolean(authUser) && canEditEntity(roleScope, activeEntityId),
-    [authUser, roleScope, activeEntityId]
+    () => canEditEntity(roleScope, activeEntityId),
+    [roleScope, activeEntityId]
   );
 
   const notifyEditBlocked = useCallback(() => {
-    if (!authUser) {
-      showToast('يرجى تسجيل الدخول أولاً من زر "تسجيل الدخول للتعديل" لحفظ التعديلات للجميع.', 'error');
-      return;
-    }
     showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
-  }, [authUser, showToast]);
+  }, [showToast]);
 
   const activeEntity = useMemo(
     () => store.entities.find((e) => e.id === activeEntityId) || store.entities[0],
@@ -417,8 +342,7 @@ export default function App() {
       const uniqueSuffix = `${Date.now().toString(36)}-${Math.random()
         .toString(36)
         .slice(2, 6)}`.toUpperCase();
-      const actorName =
-        authUser?.displayName || authUser?.email || getRoleLabel();
+      const actorName = getRoleLabel();
       const entry: AuditLogEntry = {
         id: `AUD-${uniqueSuffix}`,
         timestamp: ts,
@@ -432,7 +356,7 @@ export default function App() {
       };
       return { entry, logs: [entry, ...prevLogs], timestamp: ts };
     },
-    [activeEntityId, authUser, getRoleLabel]
+    [activeEntityId, getRoleLabel]
   );
 
   // Handlers
@@ -456,7 +380,7 @@ export default function App() {
   };
 
   const handleSaveTreeChanges = async () => {
-    if (!canEditActiveEntity() || !authUser) {
+    if (!canEditActiveEntity()) {
       notifyEditBlocked();
       return;
     }
@@ -491,7 +415,7 @@ export default function App() {
         existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
         existingCloudPersonIds: cloudPersonIdsRef.current,
         auditEntry: entry,
-        uid: authUser.uid,
+        uid: roleScope,
       });
 
       const nextStore: PersistedStore = {
@@ -504,7 +428,7 @@ export default function App() {
       setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
       showToast(`تم حفظ تعديلات شجرة "${activeEntity.name}" في قاعدة البيانات السحابية بنجاح.`);
     } catch {
-      showToast('تعذر حفظ التعديلات في قاعدة البيانات السحابية. تحقق من صلاحيات الحساب واتصال الإنترنت.', 'error');
+      showToast('تعذر حفظ التعديلات في قاعدة البيانات السحابية. تحقق من اتصال الإنترنت.', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -523,7 +447,7 @@ export default function App() {
     description: string;
     reason: string;
   }) => {
-    if (!canEditActiveEntity() || !authUser) {
+    if (!canEditActiveEntity()) {
       notifyEditBlocked();
       return;
     }
@@ -558,7 +482,7 @@ export default function App() {
         existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
         existingCloudPersonIds: cloudPersonIdsRef.current,
         auditEntry: entry,
-        uid: authUser.uid,
+        uid: roleScope,
       });
 
       const nextStore: PersistedStore = {
@@ -902,7 +826,7 @@ export default function App() {
   };
 
   const handleAddPerson = async (fullName: string) => {
-    if (!authUser || roleScope === 'VIEWER') {
+    if (roleScope === 'VIEWER') {
       notifyEditBlocked();
       return;
     }
@@ -932,7 +856,7 @@ export default function App() {
       await addPersonToCloud({
         person: newPerson,
         auditEntry: entry,
-        uid: authUser.uid,
+        uid: roleScope,
       });
       const nextStore: PersistedStore = {
         ...store,
@@ -1024,20 +948,11 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-background text-on-background">
       <Header
         lastUpdated={store.lastUpdated}
-        authUser={
-          authUser
-            ? { displayName: authUser.displayName, email: authUser.email }
-            : null
-        }
-        authLoading={authLoading}
-        serverRoleScope={serverRoleScope}
         roleScope={roleScope}
         onRoleScopeChange={(nextScope) => {
           setRoleScope(nextScope);
           showToast(`تم تحديث نطاق الصلاحية إلى: ${getRoleLabel(nextScope)}`);
         }}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
         auditCount={store.auditLogs.length}
         onOpenAuditLog={() => setAuditModalOpen(true)}
         onOpenPersonsDir={() => setPersonsModalOpen(true)}

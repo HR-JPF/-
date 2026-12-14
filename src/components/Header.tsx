@@ -4,13 +4,8 @@ import { EntityDefinition, EntityId, PositionRecord, RoleScope } from '../types/
 
 interface HeaderProps {
   lastUpdated: string;
-  authUser: { displayName: string | null; email: string | null } | null;
-  authLoading: boolean;
-  serverRoleScope: RoleScope;
   roleScope: RoleScope;
   onRoleScopeChange: (scope: RoleScope) => void;
-  onSignIn: () => void;
-  onSignOut: () => void;
   auditCount: number;
   onOpenAuditLog: () => void;
   onOpenPersonsDir: () => void;
@@ -24,13 +19,8 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   lastUpdated,
-  authUser,
-  authLoading,
-  serverRoleScope,
   roleScope,
   onRoleScopeChange,
-  onSignIn,
-  onSignOut,
   auditCount,
   onOpenAuditLog,
   onOpenPersonsDir,
@@ -49,15 +39,6 @@ export const Header: React.FC<HeaderProps> = ({
   const vacantCount = allActive.filter((p) => p.employmentStatus === 'vacant').length;
   const archivedCount = allEntityPositions.filter((p) => p.archived).length;
   const activeEntityHasUnsaved = dirtyEntities.has(activeEntityId);
-
-  const availableRoleOptions =
-    serverRoleScope === 'ADMIN_ALL'
-      ? ROLE_SCOPE_OPTIONS
-      : serverRoleScope === 'VIEWER'
-      ? ROLE_SCOPE_OPTIONS.filter((opt) => opt.value === 'VIEWER')
-      : ROLE_SCOPE_OPTIONS.filter(
-          (opt) => opt.value === serverRoleScope || opt.value === 'VIEWER'
-        );
 
   return (
     <header className="bg-primary text-on-primary border-b border-outline-variant sticky top-0 z-30">
@@ -83,70 +64,35 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Governance, Auth & Global Actions */}
+        {/* Governance & Role Scope Selector + Global Actions */}
         <div className="flex flex-wrap items-center gap-gutter-sm">
-          {authUser ? (
-            <>
-              <div className="flex items-center gap-gutter-xs bg-on-primary-container/20 border border-on-primary/20 rounded-[8px] px-gutter-sm py-gutter-xs">
-                <span
-                  className="material-symbols-outlined text-title-md text-primary-container"
-                  aria-hidden="true"
-                >
-                  verified_user
-                </span>
-                <label htmlFor="role-scope-select" className="sr-only">
-                  نطاق الصلاحية
-                </label>
-                <select
-                  id="role-scope-select"
-                  value={roleScope}
-                  onChange={(e) => onRoleScopeChange(e.target.value as RoleScope)}
-                  disabled={availableRoleOptions.length <= 1}
-                  className="bg-transparent border-0 text-on-primary font-label text-label-sm focus:ring-0 focus:outline-none py-0 pr-1 pl-6 cursor-pointer disabled:opacity-80 disabled:cursor-default"
-                >
-                  {availableRoleOptions.map((opt) => (
-                    <option
-                      key={opt.value}
-                      value={opt.value}
-                      className="text-on-surface bg-surface-container-lowest"
-                    >
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                id="btn-sign-out"
-                type="button"
-                onClick={onSignOut}
-                title={authUser.email || 'تسجيل الخروج'}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                  logout
-                </span>
-                <span className="font-label text-label-lg max-w-[140px] truncate">
-                  {authUser.displayName || authUser.email || 'خروج'}
-                </span>
-              </button>
-            </>
-          ) : (
-            <button
-              id="btn-sign-in"
-              type="button"
-              onClick={onSignIn}
-              disabled={authLoading}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-secondary hover:bg-secondary/90 text-on-secondary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+          <div className="flex items-center gap-gutter-xs bg-on-primary-container/20 border border-on-primary/20 rounded-[8px] px-gutter-sm py-gutter-xs">
+            <span
+              className="material-symbols-outlined text-title-md text-primary-container"
+              aria-hidden="true"
             >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                login
-              </span>
-              <span className="font-label text-label-lg">
-                {authLoading ? 'جاري التحقق...' : 'تسجيل الدخول للتعديل'}
-              </span>
-            </button>
-          )}
+              verified_user
+            </span>
+            <label htmlFor="role-scope-select" className="sr-only">
+              نطاق الصلاحية
+            </label>
+            <select
+              id="role-scope-select"
+              value={roleScope}
+              onChange={(e) => onRoleScopeChange(e.target.value as RoleScope)}
+              className="bg-transparent border-0 text-on-primary font-label text-label-sm focus:ring-0 focus:outline-none py-0 pr-1 pl-6 cursor-pointer"
+            >
+              {ROLE_SCOPE_OPTIONS.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="text-on-surface bg-surface-container-lowest"
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <button
             type="button"

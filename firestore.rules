@@ -9,14 +9,6 @@ service cloud.firestore {
     }
 
     // Hardened Global Primitives
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -31,38 +23,6 @@ service cloud.firestore {
 
     function existing() {
       return resource.data;
-    }
-
-    function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'noor1saleh1@gmail.com';
-    }
-
-    function hasAdminDoc() {
-      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
-    }
-
-    function adminRole() {
-      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
-    }
-
-    function isGlobalAdmin() {
-      return isBootstrapAdmin() || (hasAdminDoc() && adminRole() == 'ADMIN_ALL');
-    }
-
-    function canEditEntity(entityId) {
-      return isBootstrapAdmin() || (
-        hasAdminDoc() && (
-          adminRole() == 'ADMIN_ALL' ||
-          (adminRole() == 'HR_TRM' && entityId == 'TRM') ||
-          (adminRole() == 'HR_WTH' && entityId == 'WTH')
-        )
-      );
-    }
-
-    function canEditAnyEntity() {
-      return isBootstrapAdmin() || (
-        hasAdminDoc() && adminRole() in ['ADMIN_ALL', 'HR_TRM', 'HR_WTH']
-      );
     }
 
     // Validation Blueprints (Synchronized with firebase-blueprint.json)
@@ -82,7 +42,7 @@ service cloud.firestore {
         && isValidCollapsedList(data.collapsedIds)
         && data.isPublic is bool && data.isPublic == true
         && data.updatedAt == request.time
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
     }
 
     function isValidPosition(data, entityId, positionId) {
@@ -113,7 +73,7 @@ service cloud.firestore {
         && data.offsetY is number && data.offsetY >= -10000 && data.offsetY <= 10000
         && data.isPublic is bool && data.isPublic == true
         && data.updatedAt == request.time
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
     }
 
     function isValidPerson(data, personId) {
@@ -123,7 +83,7 @@ service cloud.firestore {
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
         && data.isPublic is bool && data.isPublic == true
         && data.createdAt == request.time
-        && data.createdBy is string && data.createdBy == request.auth.uid && data.createdBy.size() <= 128;
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
     }
 
     function isValidAuditLog(data, logId) {
@@ -139,7 +99,7 @@ service cloud.firestore {
         && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40
         && data.createdAt == request.time
         && data.user is string && data.user.size() >= 1 && data.user.size() <= 120
-        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
         && data.entityId is string && data.entityId in ['TRM', 'WTH', 'GRS', 'ALL']
         && data.operation is string && data.operation.size() >= 1 && data.operation.size() <= 160
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
@@ -149,30 +109,17 @@ service cloud.firestore {
         && data.isPublic is bool && data.isPublic == true;
     }
 
-    function isValidAdminRole(data) {
-      return data.keys().hasAll(['role', 'displayName', 'createdAt', 'grantedBy'])
-        && data.keys().hasOnly(['role', 'displayName', 'createdAt', 'grantedBy'])
-        && data.role is string && data.role in ['ADMIN_ALL', 'HR_TRM', 'HR_WTH']
-        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-        && data.createdAt == request.time
-        && data.grantedBy is string && data.grantedBy == request.auth.uid && data.grantedBy.size() <= 128;
-    }
-
-    // Collection 1: Organizational Entities
+    // Collection 1: Organizational Entities (Direct Schema-Validated Access)
     match /entities/{entityId} {
       allow get: if isKnownEntityId(entityId) && existing().isPublic == true;
       allow list: if existing().isPublic == true;
 
-      allow create: if isVerifiedUser()
-        && isKnownEntityId(entityId)
-        && isValidOrgEntity(incoming(), entityId)
-        && canEditEntity(entityId);
+      allow create: if isKnownEntityId(entityId)
+        && isValidOrgEntity(incoming(), entityId);
 
-      allow update: if isVerifiedUser()
-        && isKnownEntityId(entityId)
+      allow update: if isKnownEntityId(entityId)
         && isValidOrgEntity(incoming(), entityId)
         && incoming().id == existing().id
-        && canEditEntity(entityId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'collapsedIds', 'updatedAt', 'updatedBy']);
 
       allow delete: if false;
@@ -182,32 +129,26 @@ service cloud.firestore {
         allow get: if isKnownEntityId(entityId) && isValidId(positionId) && existing().isPublic == true;
         allow list: if isKnownEntityId(entityId) && existing().isPublic == true;
 
-        allow create: if isVerifiedUser()
-          && isKnownEntityId(entityId)
+        allow create: if isKnownEntityId(entityId)
           && isValidId(positionId)
           && isValidPosition(incoming(), entityId, positionId)
-          && existsAfter(/databases/$(database)/documents/entities/$(entityId))
-          && canEditEntity(entityId);
+          && existsAfter(/databases/$(database)/documents/entities/$(entityId));
 
-        allow update: if isVerifiedUser()
-          && isKnownEntityId(entityId)
+        allow update: if isKnownEntityId(entityId)
           && isValidId(positionId)
           && isValidPosition(incoming(), entityId, positionId)
           && incoming().id == existing().id
           && incoming().entityId == existing().entityId
           && exists(/databases/$(database)/documents/entities/$(entityId))
-          && canEditEntity(entityId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'personId', 'employeeName', 'jobTitle', 'department', 'parentPositionId',
             'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
             'offsetX', 'offsetY', 'updatedAt', 'updatedBy'
           ]);
 
-        allow delete: if isVerifiedUser()
-          && isKnownEntityId(entityId)
+        allow delete: if isKnownEntityId(entityId)
           && isValidId(positionId)
-          && exists(/databases/$(database)/documents/entities/$(entityId))
-          && canEditEntity(entityId);
+          && exists(/databases/$(database)/documents/entities/$(entityId));
       }
     }
 
@@ -216,10 +157,8 @@ service cloud.firestore {
       allow get: if isValidId(personId) && existing().isPublic == true;
       allow list: if existing().isPublic == true;
 
-      allow create: if isVerifiedUser()
-        && isValidId(personId)
-        && isValidPerson(incoming(), personId)
-        && canEditAnyEntity();
+      allow create: if isValidId(personId)
+        && isValidPerson(incoming(), personId);
 
       allow update: if false;
       allow delete: if false;
@@ -230,29 +169,16 @@ service cloud.firestore {
       allow get: if isValidId(logId) && existing().isPublic == true;
       allow list: if existing().isPublic == true;
 
-      allow create: if isVerifiedUser()
-        && isValidId(logId)
-        && isValidAuditLog(incoming(), logId)
-        && (
-          (incoming().entityId == 'ALL' && isGlobalAdmin()) ||
-          (incoming().entityId != 'ALL' && canEditEntity(incoming().entityId))
-        );
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming(), logId);
 
       allow update: if false;
       allow delete: if false;
     }
 
-    // Collection 5: Authorized Admin Roles (Bootstrap Admin Managed Only)
+    // Collection 5: Locked Admin Roles (Not Used in Open-Access Mode)
     match /admins/{uid} {
-      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isBootstrapAdmin());
-      allow list: if isBootstrapAdmin() && existing().role in ['ADMIN_ALL', 'HR_TRM', 'HR_WTH'];
-
-      allow create: if isBootstrapAdmin() && isValidId(uid) && isValidAdminRole(incoming());
-      allow update: if isBootstrapAdmin()
-        && isValidId(uid)
-        && isValidAdminRole(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'createdAt', 'grantedBy']);
-      allow delete: if isBootstrapAdmin() && isValidId(uid);
+      allow read, write: if false;
     }
   }
 }
