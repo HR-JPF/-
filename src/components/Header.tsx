@@ -9,6 +9,7 @@ interface HeaderProps {
   auditCount: number;
   onOpenAuditLog: () => void;
   onOpenPersonsDir: () => void;
+  onOpenCatalogs: () => void;
   entities: EntityDefinition[];
   activeEntityId: EntityId;
   dirtyEntities: Set<EntityId>;
@@ -24,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   auditCount,
   onOpenAuditLog,
   onOpenPersonsDir,
+  onOpenCatalogs,
   entities,
   activeEntityId,
   dirtyEntities,
@@ -41,17 +43,17 @@ export const Header: React.FC<HeaderProps> = ({
   const activeEntityHasUnsaved = dirtyEntities.has(activeEntityId);
 
   return (
-    <header className="bg-primary text-on-primary border-b border-outline-variant sticky top-0 z-30">
-      <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+    <header className="bg-primary text-on-primary border-b border-outline-variant">
+      <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
         {/* Brand & Title */}
         <div className="flex items-center gap-gutter-md">
-          <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center text-on-secondary shrink-0">
-            <span className="material-symbols-outlined text-headline-lg" aria-hidden="true">
+          <div className="w-9 h-9 rounded-lg bg-secondary flex items-center justify-center text-on-secondary shrink-0">
+            <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
               account_tree
             </span>
           </div>
           <div>
-            <h1 className="font-headline text-headline-md md:text-headline-lg text-on-primary text-balance">
+            <h1 className="font-headline text-headline-md text-on-primary text-balance">
               الهيكل التنظيمي والوظيفي
             </h1>
             <div className="flex flex-wrap items-center gap-gutter-md text-primary-container">
@@ -93,6 +95,17 @@ export const Header: React.FC<HeaderProps> = ({
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenCatalogs}
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              category
+            </span>
+            <span className="font-label text-label-lg">القوائم المرجعية</span>
+          </button>
 
           <button
             type="button"

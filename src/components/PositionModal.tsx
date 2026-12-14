@@ -1,23 +1,37 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AssignmentType,
+  DepartmentRecord,
   EmploymentStatus,
   EntityId,
+  JobTitleRecord,
   PersonRecord,
   PositionRecord,
 } from '../types/org';
+import {
+  generateUniquePositionId,
+  getDepartmentReportingOptions,
+  PositionDraft,
+  resolveAutoParentPositionId,
+  resolvePositionDepartments,
+} from '../utils/orgCatalogs';
 
 interface PositionModalProps {
   open: boolean;
   mode: 'add' | 'edit';
   activeEntityId: EntityId;
   editingPosition: PositionRecord | null;
+  cloneDraft: PositionDraft | null;
   allEntityPositions: PositionRecord[];
+  entityDepartments: DepartmentRecord[];
+  jobTitles: JobTitleRecord[];
   persons: PersonRecord[];
   onClose: () => void;
   onSubmit: (data: {
     mode: 'add' | 'edit';
     id: string;
+    mainDepartment: string;
+    subDepartment: string;
     department: string;
     jobTitle: string;
     parentPositionId: string | null;
@@ -27,6 +41,15 @@ interface PositionModalProps {
     notes: string;
     reason: string;
   }) => void;
+  onClonePosition: (posId: string) => void;
+  onQuickAddPerson: (fullName: string) => Promise<PersonRecord | null>;
+  onQuickAddDepartment: (input: {
+    name: string;
+    level: 'main' | 'sub';
+    parentDepartmentId: string | null;
+    headPositionId: string | null;
+  }) => Promise<DepartmentRecord | null>;
+  onQuickAddJobTitle: (title: string) => Promise<JobTitleRecord | null>;
   onDetachEmployee: (posId: string, reason: string) => void;
   onArchivePosition: (posId: string, reason: string) => void;
   onDeletePosition: (posId: string, reason: string) => void;
@@ -37,10 +60,17 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   mode,
   activeEntityId,
   editingPosition,
+  cloneDraft,
   allEntityPositions,
+  entityDepartments,
+  jobTitles,
   persons,
   onClose,
   onSubmit,
+  onClonePosition,
+  onQuickAddPerson,
+  onQuickAddDepartment,
+  onQuickAddJobTitle,
   onDetachEmployee,
   onArchivePosition,
   onDeletePosition,
@@ -48,30 +78,108 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const [id, setId] = useState('');
-  const [department, setDepartment] = useState('');
+  const [mainDepartment, setMainDepartment] = useState('');
+  const [subDepartment, setSubDepartment] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [parentPositionId, setParentPositionId] = useState('');
+  const [autoLinkedHint, setAutoLinkedHint] = useState(false);
   const [personId, setPersonId] = useState('');
   const [employmentStatus, setEmploymentStatus] = useState<EmploymentStatus>('vacant');
   const [assignmentType, setAssignmentType] = useState<AssignmentType>('permanent');
   const [notes, setNotes] = useState('');
   const [reason, setReason] = useState('');
 
+  // Inline quick-add panels
+  const [addingMainDept, setAddingMainDept] = useState(false);
+  const [newMainDeptName, setNewMainDeptName] = useState('');
+  const [addingSubDept, setAddingSubDept] = useState(false);
+  const [newSubDeptName, setNewSubDeptName] = useState('');
+  const [addingJobTitle, setAddingJobTitle] = useState(false);
+  const [newJobTitleText, setNewJobTitleText] = useState('');
+  const [addingPerson, setAddingPerson] = useState(false);
+  const [newPersonFullName, setNewPersonFullName] = useState('');
+  const [quickAddBusy, setQuickAddBusy] = useState(false);
+
+  const mainDepartments = useMemo(
+    () =>
+      entityDepartments
+        .filter((d) => d.level === 'main')
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar')),
+    [entityDepartments]
+  );
+
+  const selectedMainDeptObj = useMemo(
+    () => mainDepartments.find((d) => d.name === mainDepartment) || null,
+    [mainDepartments, mainDepartment]
+  );
+
+  const availableSubDepartments = useMemo(() => {
+    if (!selectedMainDeptObj) return [];
+    return entityDepartments
+      .filter((d) => d.level === 'sub' && d.parentDepartmentId === selectedMainDeptObj.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+  }, [entityDepartments, selectedMainDeptObj]);
+
+  const reportingOptions = useMemo(
+    () =>
+      getDepartmentReportingOptions({
+        entityDepartments,
+        positions: allEntityPositions,
+        excludePositionId: mode === 'edit' ? editingPosition?.id : null,
+        currentParentId: parentPositionId || null,
+      }),
+    [entityDepartments, allEntityPositions, mode, editingPosition?.id, parentPositionId]
+  );
+
   useEffect(() => {
     if (!open) return;
     setReason('');
-    if (mode === 'add') {
-      setId(`${activeEntityId}-POS-${allEntityPositions.length + 1}`);
-      setDepartment('');
-      setJobTitle('');
-      setParentPositionId('');
+    setAutoLinkedHint(false);
+    setAddingMainDept(false);
+    setNewMainDeptName('');
+    setAddingSubDept(false);
+    setNewSubDeptName('');
+    setAddingJobTitle(false);
+    setNewJobTitleText('');
+    setAddingPerson(false);
+    setNewPersonFullName('');
+
+    if (mode === 'add' && cloneDraft) {
+      setId(cloneDraft.id);
+      setMainDepartment(cloneDraft.mainDepartment);
+      setSubDepartment(cloneDraft.subDepartment);
+      setJobTitle(cloneDraft.jobTitle);
+      setParentPositionId(cloneDraft.parentPositionId || '');
+      setPersonId('');
+      setEmploymentStatus('vacant');
+      setAssignmentType(cloneDraft.assignmentType || 'permanent');
+      setNotes(cloneDraft.notes || '');
+    } else if (mode === 'add') {
+      const defaultMain = mainDepartments[0]?.name || '';
+      const autoParent = defaultMain
+        ? resolveAutoParentPositionId({
+            entityDepartments,
+            positions: allEntityPositions,
+            mainDepartment: defaultMain,
+            subDepartment: '',
+            currentPositionId: null,
+          })
+        : null;
+      setId(generateUniquePositionId(activeEntityId, allEntityPositions));
+      setMainDepartment(defaultMain);
+      setSubDepartment('');
+      setJobTitle(jobTitles[0]?.title || '');
+      setParentPositionId(autoParent || '');
+      setAutoLinkedHint(Boolean(autoParent));
       setPersonId('');
       setEmploymentStatus('vacant');
       setAssignmentType('permanent');
       setNotes('');
     } else if (editingPosition) {
+      const resolved = resolvePositionDepartments(editingPosition, entityDepartments);
       setId(editingPosition.id);
-      setDepartment(editingPosition.department);
+      setMainDepartment(resolved.mainDepartment);
+      setSubDepartment(resolved.subDepartment);
       setJobTitle(editingPosition.jobTitle);
       setParentPositionId(editingPosition.parentPositionId || '');
       setPersonId(editingPosition.personId || '');
@@ -79,7 +187,9 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setAssignmentType(editingPosition.assignmentType || 'permanent');
       setNotes(editingPosition.notes || '');
     }
-  }, [open, mode, activeEntityId, editingPosition, allEntityPositions.length]);
+    // Only re-initialize when opening or switching target position/clone draft
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mode, editingPosition?.id, cloneDraft?.id, activeEntityId]);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -91,25 +201,145 @@ export const PositionModal: React.FC<PositionModalProps> = ({
     }
   }, [open]);
 
+  const applyAutoParent = (nextMain: string, nextSub: string) => {
+    const autoParent = resolveAutoParentPositionId({
+      entityDepartments,
+      positions: allEntityPositions,
+      mainDepartment: nextMain,
+      subDepartment: nextSub,
+      currentPositionId: mode === 'edit' ? editingPosition?.id : null,
+    });
+    setParentPositionId(autoParent || '');
+    setAutoLinkedHint(Boolean(autoParent));
+  };
+
+  const handleMainDeptChange = (nextMain: string) => {
+    setMainDepartment(nextMain);
+    setSubDepartment('');
+    applyAutoParent(nextMain, '');
+  };
+
+  const handleSubDeptChange = (nextSub: string) => {
+    setSubDepartment(nextSub);
+    applyAutoParent(mainDepartment, nextSub);
+  };
+
+  const handlePersonChange = (nextPersonId: string) => {
+    setPersonId(nextPersonId);
+    if (nextPersonId && employmentStatus === 'vacant') {
+      setEmploymentStatus('active');
+    } else if (!nextPersonId && employmentStatus === 'active') {
+      setEmploymentStatus('vacant');
+    }
+  };
+
+  const handleConfirmQuickMainDept = async () => {
+    const clean = newMainDeptName.trim();
+    if (!clean || quickAddBusy) return;
+    setQuickAddBusy(true);
+    try {
+      const created = await onQuickAddDepartment({
+        name: clean,
+        level: 'main',
+        parentDepartmentId: null,
+        headPositionId: null,
+      });
+      if (created) {
+        setMainDepartment(created.name);
+        setSubDepartment('');
+        applyAutoParent(created.name, '');
+        setAddingMainDept(false);
+        setNewMainDeptName('');
+      }
+    } finally {
+      setQuickAddBusy(false);
+    }
+  };
+
+  const handleConfirmQuickSubDept = async () => {
+    const clean = newSubDeptName.trim();
+    if (!clean || !selectedMainDeptObj || quickAddBusy) return;
+    setQuickAddBusy(true);
+    try {
+      const created = await onQuickAddDepartment({
+        name: clean,
+        level: 'sub',
+        parentDepartmentId: selectedMainDeptObj.id,
+        headPositionId: null,
+      });
+      if (created) {
+        setSubDepartment(created.name);
+        applyAutoParent(mainDepartment, created.name);
+        setAddingSubDept(false);
+        setNewSubDeptName('');
+      }
+    } finally {
+      setQuickAddBusy(false);
+    }
+  };
+
+  const handleConfirmQuickJobTitle = async () => {
+    const clean = newJobTitleText.trim();
+    if (!clean || quickAddBusy) return;
+    setQuickAddBusy(true);
+    try {
+      const created = await onQuickAddJobTitle(clean);
+      if (created) {
+        setJobTitle(created.title);
+        setAddingJobTitle(false);
+        setNewJobTitleText('');
+      }
+    } finally {
+      setQuickAddBusy(false);
+    }
+  };
+
+  const handleConfirmQuickPerson = async () => {
+    const clean = newPersonFullName.trim();
+    if (!clean || quickAddBusy) return;
+    setQuickAddBusy(true);
+    try {
+      const created = await onQuickAddPerson(clean);
+      if (created) {
+        setPersonId(created.id);
+        if (employmentStatus === 'vacant') {
+          setEmploymentStatus('active');
+        }
+        setAddingPerson(false);
+        setNewPersonFullName('');
+      }
+    } finally {
+      setQuickAddBusy(false);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanMain = mainDepartment.trim();
+    const cleanSub = subDepartment.trim();
+    const displayDept = cleanSub || cleanMain || 'الإدارة العامة';
     onSubmit({
       mode,
       id: id.trim(),
-      department: department.trim(),
+      mainDepartment: cleanMain,
+      subDepartment: cleanSub,
+      department: displayDept,
       jobTitle: jobTitle.trim(),
       parentPositionId: parentPositionId || null,
       personId: personId || null,
       employmentStatus,
       assignmentType,
       notes: notes.trim(),
-      reason: reason.trim(),
+      reason: reason.trim() || 'تعديل إداري',
     });
   };
 
-  const availableParents = allEntityPositions.filter(
-    (p) => !p.archived && p.id !== (editingPosition?.id || '')
-  );
+  const hasCurrentMainInList =
+    !mainDepartment || mainDepartments.some((d) => d.name === mainDepartment);
+  const hasCurrentSubInList =
+    !subDepartment || availableSubDepartments.some((d) => d.name === subDepartment);
+  const hasCurrentTitleInList =
+    !jobTitle || jobTitles.some((jt) => jt.title === jobTitle);
 
   return (
     <dialog
@@ -118,18 +348,22 @@ export const PositionModal: React.FC<PositionModalProps> = ({
         e.preventDefault();
         onClose();
       }}
-      className="m-auto rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-xl w-[94vw] p-0"
+      className="m-auto rounded-xl bg-surface-container-lowest text-on-surface border border-border-subtle shadow-xl max-w-2xl w-[95vw] p-0"
     >
       <form onSubmit={handleSubmit}>
         <header className="flex items-center justify-between px-gutter-xl py-gutter-lg border-b border-border-subtle">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
               {mode === 'add'
-                ? 'إضافة منصب وظيفي جديد'
+                ? cloneDraft
+                  ? 'نسخ بطاقة وظيفية جديدة'
+                  : 'إضافة منصب وظيفي جديد'
                 : `تعديل المنصب: ${editingPosition?.jobTitle || ''}`}
             </h2>
             <p className="font-body text-body-sm text-on-surface-variant">
-              تُسجل كافة التعديلات في سجل التدقيق مع القيم السابقة واللاحقة.
+              {cloneDraft
+                ? 'تم نسخ بيانات البطاقة تلقائياً وترك خانة الموظف شاغرة لاختيار أو إضافة الموظف الجديد.'
+                : 'اختر الإدارة والمسمى الوظيفي من القوائم الموحدة مع الربط التلقائي بمدير الإدارة.'}
             </p>
           </div>
           <button
@@ -145,6 +379,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
         </header>
 
         <div className="p-gutter-xl grid grid-cols-1 md:grid-cols-2 gap-gutter-md max-h-[70vh] overflow-y-auto">
+          {/* Position ID */}
           <div>
             <label htmlFor="pos-id" className="block font-label text-label-sm text-on-surface mb-1">
               المعرف الثابت للمنصب *
@@ -162,63 +397,243 @@ export const PositionModal: React.FC<PositionModalProps> = ({
             />
           </div>
 
+          {/* Job Title Dropdown + Quick Add */}
           <div>
-            <label htmlFor="pos-dept" className="block font-label text-label-sm text-on-surface mb-1">
-              الإدارة / القسم *
-            </label>
-            <input
-              id="pos-dept"
-              type="text"
-              required
-              value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              placeholder="مثال: التحول المؤسسي"
-              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label htmlFor="pos-title" className="block font-label text-label-sm text-on-surface mb-1">
-              المسمى الوظيفي *
-            </label>
-            <input
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pos-title" className="font-label text-label-sm text-on-surface">
+                المسمى الوظيفي *
+              </label>
+              <button
+                type="button"
+                onClick={() => setAddingJobTitle((v) => !v)}
+                className="inline-flex items-center gap-0.5 font-label text-label-sm text-secondary hover:text-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  add
+                </span>
+                <span>مسمى جديد</span>
+              </button>
+            </div>
+            <select
               id="pos-title"
-              type="text"
               required
               value={jobTitle}
               onChange={(e) => setJobTitle(e.target.value)}
-              placeholder="مثال: مدير إدارة..."
-              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2"
-            />
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="">— اختر المسمى الوظيفي —</option>
+              {!hasCurrentTitleInList && (
+                <option value={jobTitle}>{jobTitle}</option>
+              )}
+              {jobTitles.map((jt) => (
+                <option key={jt.id} value={jt.title}>
+                  {jt.title}
+                </option>
+              ))}
+            </select>
+            {addingJobTitle && (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  id="quick-job-title-input"
+                  type="text"
+                  value={newJobTitleText}
+                  onChange={(e) => setNewJobTitleText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmQuickJobTitle();
+                    }
+                  }}
+                  placeholder="أدخل مسمى وظيفي جديد..."
+                  className="flex-1 rounded-[8px] border border-secondary bg-surface-container-lowest font-body text-body-sm px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={quickAddBusy || !newJobTitleText.trim()}
+                  onClick={() => void handleConfirmQuickJobTitle()}
+                  className="px-2.5 py-1.5 rounded-[8px] bg-secondary text-on-secondary font-label text-label-sm cursor-pointer disabled:opacity-50"
+                >
+                  حفظ
+                </button>
+              </div>
+            )}
           </div>
 
+          {/* Main Department Dropdown + Quick Add */}
           <div>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pos-main-dept" className="font-label text-label-sm text-on-surface">
+                الإدارة الرئيسية *
+              </label>
+              <button
+                type="button"
+                onClick={() => setAddingMainDept((v) => !v)}
+                className="inline-flex items-center gap-0.5 font-label text-label-sm text-secondary hover:text-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  add
+                </span>
+                <span>إدارة جديدة</span>
+              </button>
+            </div>
+            <select
+              id="pos-main-dept"
+              required
+              value={mainDepartment}
+              onChange={(e) => handleMainDeptChange(e.target.value)}
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="">— اختر الإدارة الرئيسية —</option>
+              {!hasCurrentMainInList && (
+                <option value={mainDepartment}>{mainDepartment}</option>
+              )}
+              {mainDepartments.map((dept) => (
+                <option key={dept.id} value={dept.name}>
+                  {dept.name}
+                </option>
+              ))}
+            </select>
+            {addingMainDept && (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  id="quick-main-dept-input"
+                  type="text"
+                  value={newMainDeptName}
+                  onChange={(e) => setNewMainDeptName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmQuickMainDept();
+                    }
+                  }}
+                  placeholder="اسم الإدارة الرئيسية الجديدة..."
+                  className="flex-1 rounded-[8px] border border-secondary bg-surface-container-lowest font-body text-body-sm px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={quickAddBusy || !newMainDeptName.trim()}
+                  onClick={() => void handleConfirmQuickMainDept()}
+                  className="px-2.5 py-1.5 rounded-[8px] bg-secondary text-on-secondary font-label text-label-sm cursor-pointer disabled:opacity-50"
+                >
+                  حفظ
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Sub-Department Dropdown + Quick Add */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pos-sub-dept" className="font-label text-label-sm text-on-surface">
+                الإدارة الفرعية / القسم
+              </label>
+              <button
+                type="button"
+                disabled={!selectedMainDeptObj}
+                onClick={() => setAddingSubDept((v) => !v)}
+                className="inline-flex items-center gap-0.5 font-label text-label-sm text-secondary hover:text-primary cursor-pointer disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  add
+                </span>
+                <span>فرع جديد</span>
+              </button>
+            </div>
+            <select
+              id="pos-sub-dept"
+              value={subDepartment}
+              onChange={(e) => handleSubDeptChange(e.target.value)}
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="">— مباشر تحت الإدارة الرئيسية —</option>
+              {!hasCurrentSubInList && (
+                <option value={subDepartment}>{subDepartment}</option>
+              )}
+              {availableSubDepartments.map((sub) => (
+                <option key={sub.id} value={sub.name}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+            {addingSubDept && selectedMainDeptObj && (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  id="quick-sub-dept-input"
+                  type="text"
+                  value={newSubDeptName}
+                  onChange={(e) => setNewSubDeptName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmQuickSubDept();
+                    }
+                  }}
+                  placeholder={`فرع جديد تحت ${selectedMainDeptObj.name}...`}
+                  className="flex-1 rounded-[8px] border border-secondary bg-surface-container-lowest font-body text-body-sm px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={quickAddBusy || !newSubDeptName.trim()}
+                  onClick={() => void handleConfirmQuickSubDept()}
+                  className="px-2.5 py-1.5 rounded-[8px] bg-secondary text-on-secondary font-label text-label-sm cursor-pointer disabled:opacity-50"
+                >
+                  حفظ
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Reporting Parent (Departments & Leadership ONLY + Auto-linked) */}
+          <div className="md:col-span-2">
             <label htmlFor="pos-parent" className="block font-label text-label-sm text-on-surface mb-1">
-              التبعية الإدارية (المرجع)
+              التبعية الإدارية (المرجع — الإدارات والقيادات فقط)
             </label>
             <select
               id="pos-parent"
               value={parentPositionId}
-              onChange={(e) => setParentPositionId(e.target.value)}
+              onChange={(e) => {
+                setParentPositionId(e.target.value);
+                setAutoLinkedHint(false);
+              }}
               className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
             >
               <option value="">— منصب قيادي أعلى (بدون مرجع) —</option>
-              {availableParents.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.jobTitle} ({p.id})
+              {reportingOptions.map((opt) => (
+                <option key={opt.positionId} value={opt.positionId}>
+                  {opt.label}
                 </option>
               ))}
             </select>
+            {autoLinkedHint && (
+              <p className="mt-1 font-body text-label-sm text-secondary">
+                تم ضبط التبعية الإدارية تلقائياً على مدير الإدارة المختارة، ويمكنك تعديلها عند الحاجة.
+              </p>
+            )}
           </div>
 
-          <div>
-            <label htmlFor="pos-person" className="block font-label text-label-sm text-on-surface mb-1">
-              الموظف الشاغل (كيان مستقل)
-            </label>
+          {/* Employee Dropdown + Inline Add Employee Button (Same as Persons Directory) */}
+          <div className="md:col-span-2">
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pos-person" className="font-label text-label-sm text-on-surface">
+                الموظف الشاغل (كيان مستقل)
+              </label>
+              <button
+                type="button"
+                id="btn-inline-add-person"
+                onClick={() => setAddingPerson((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-secondary-container text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  person_add
+                </span>
+                <span>إضافة موظف</span>
+              </button>
+            </div>
+
             <select
               id="pos-person"
               value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
+              onChange={(e) => handlePersonChange(e.target.value)}
               className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
             >
               <option value="">— شاغر / غير محدد —</option>
@@ -228,8 +643,50 @@ export const PositionModal: React.FC<PositionModalProps> = ({
                 </option>
               ))}
             </select>
+
+            {addingPerson && (
+              <div className="mt-2 p-gutter-sm rounded-[8px] bg-surface-container-low border border-secondary/30 flex flex-wrap items-center gap-gutter-xs">
+                <label htmlFor="inline-new-person-name" className="sr-only">
+                  الاسم الكامل للموظف الجديد
+                </label>
+                <input
+                  id="inline-new-person-name"
+                  type="text"
+                  value={newPersonFullName}
+                  onChange={(e) => setNewPersonFullName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmQuickPerson();
+                    }
+                  }}
+                  placeholder="أدخل الاسم الكامل للموظف الجديد (يُحفظ مباشرة في سجل الأشخاص)..."
+                  className="flex-1 min-w-[200px] rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  id="btn-confirm-inline-person"
+                  disabled={quickAddBusy || !newPersonFullName.trim()}
+                  onClick={() => void handleConfirmQuickPerson()}
+                  className="px-gutter-md py-1.5 rounded-[8px] bg-primary text-on-primary hover:bg-secondary font-label text-label-sm cursor-pointer disabled:opacity-50"
+                >
+                  حفظ واختيار
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingPerson(false);
+                    setNewPersonFullName('');
+                  }}
+                  className="px-gutter-sm py-1.5 rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface-variant font-label text-label-sm cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            )}
           </div>
 
+          {/* Status */}
           <div>
             <label htmlFor="pos-status" className="block font-label text-label-sm text-on-surface mb-1">
               حالة شغل المنصب
@@ -248,6 +705,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
             </select>
           </div>
 
+          {/* Assignment Type */}
           <div>
             <label
               htmlFor="pos-assignment-type"
@@ -268,9 +726,10 @@ export const PositionModal: React.FC<PositionModalProps> = ({
             </select>
           </div>
 
+          {/* Notes */}
           <div className="md:col-span-2">
             <label htmlFor="pos-notes" className="block font-label text-label-sm text-on-surface mb-1">
-              ملاحظات حوكمة أو تبعية
+              ملاحظات حوكمة أو تبعية (اختياري)
             </label>
             <textarea
               id="pos-notes"
@@ -282,17 +741,17 @@ export const PositionModal: React.FC<PositionModalProps> = ({
             />
           </div>
 
+          {/* Audit Reason (Optional) */}
           <div className="md:col-span-2">
             <label htmlFor="pos-reason" className="block font-label text-label-sm text-on-surface mb-1">
-              سبب التعديل / القرار الإداري (إلزامي للتدقيق) *
+              سبب التعديل / القرار الإداري (اختياري)
             </label>
             <input
               id="pos-reason"
               type="text"
-              required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="مثال: اعتماد هيكلة الإدارة المالية للربع الحالي"
+              placeholder="اختياري — اتركه فارغاً لتسجيل التعديل سريعاً"
               className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2"
             />
           </div>
@@ -300,7 +759,17 @@ export const PositionModal: React.FC<PositionModalProps> = ({
 
         <footer className="flex flex-wrap items-center justify-between gap-gutter-sm px-gutter-xl py-gutter-lg border-t border-border-subtle bg-surface-container-low">
           {mode === 'edit' && editingPosition && (
-            <div className="flex items-center gap-gutter-xs">
+            <div className="flex flex-wrap items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => onClonePosition(editingPosition.id)}
+                className="inline-flex items-center gap-1 px-gutter-md py-gutter-sm rounded-[8px] border border-secondary/40 bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  content_copy
+                </span>
+                <span>نسخ البطاقة</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onDetachEmployee(editingPosition.id, reason.trim())}
@@ -337,7 +806,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
               type="submit"
               className="px-gutter-lg py-gutter-sm rounded-[8px] bg-primary text-on-primary hover:bg-secondary font-label text-label-lg cursor-pointer"
             >
-              حفظ وتسجيل في التدقيق
+              حفظ البطاقة
             </button>
           </div>
         </footer>

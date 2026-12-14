@@ -1,6 +1,7 @@
 import { User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   limit,
@@ -19,18 +20,24 @@ import {
 import {
   AuditLogEntry,
   CardOffset,
+  DepartmentRecord,
   EntityDefinition,
   EntityId,
+  JobTitleRecord,
   PersonRecord,
   PositionRecord,
   RoleScope,
 } from '../types/org';
 import {
   buildAuditLogPayload,
+  buildDepartmentPayload,
   buildEntityPayload,
+  buildJobTitlePayload,
   buildPersonPayload,
   buildPositionPayload,
   hydrateAuditLogFromFirestore,
+  hydrateDepartmentFromFirestore,
+  hydrateJobTitleFromFirestore,
   hydratePositionFromFirestore,
   isValidDocumentId,
 } from '../utils/firestoreSanitizers';
@@ -44,11 +51,22 @@ export interface CloudEntitiesSnapshot {
   latestUpdatedAt: string | null;
 }
 
+export interface CloudDepartmentsSnapshot {
+  entityId: EntityId;
+  departments: DepartmentRecord[];
+  departmentIds: Set<string>;
+}
+
 export interface CloudPositionsSnapshot {
   entityId: EntityId;
   positions: PositionRecord[];
   offsets: Record<string, CardOffset>;
   positionIds: Set<string>;
+}
+
+export interface CloudJobTitlesSnapshot {
+  jobTitles: JobTitleRecord[];
+  jobTitleIds: Set<string>;
 }
 
 export interface CloudPersonsSnapshot {
@@ -62,7 +80,9 @@ export interface CloudAuditSnapshot {
 
 export interface OrgCloudSubscriptionHandlers {
   onEntities: (snap: CloudEntitiesSnapshot) => void;
+  onEntityDepartments: (snap: CloudDepartmentsSnapshot) => void;
   onEntityPositions: (snap: CloudPositionsSnapshot) => void;
+  onJobTitles: (snap: CloudJobTitlesSnapshot) => void;
   onPersons: (snap: CloudPersonsSnapshot) => void;
   onAuditLogs: (snap: CloudAuditSnapshot) => void;
   onError?: (error: Error) => void;
@@ -102,7 +122,6 @@ export async function resolveServerRoleScope(user: User | null): Promise<RoleSco
     }
     return 'VIEWER';
   } catch (err) {
-    // Non-admin users without an admin doc may receive permission-denied or not-found; fail closed to VIEWER.
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED')) {
       return 'VIEWER';
@@ -173,6 +192,41 @@ export function subscribeOrgCloudData(
     )
   );
 
+  // 1B. Departments subcollections per entity
+  ENTITY_IDS.forEach((entityId) => {
+    const deptPath = `entities/${entityId}/departments`;
+    const deptQuery = query(
+      collection(db, 'entities', entityId, 'departments'),
+      where('isPublic', '==', true),
+      limit(150)
+    );
+    unsubscribers.push(
+      onSnapshot(
+        deptQuery,
+        (snapshot) => {
+          const departments: DepartmentRecord[] = [];
+          const departmentIds = new Set<string>();
+          snapshot.forEach((docSnap) => {
+            const dept = hydrateDepartmentFromFirestore(
+              docSnap.data() as Record<string, unknown>,
+              entityId
+            );
+            if (!dept) return;
+            departments.push(dept);
+            departmentIds.add(dept.id);
+          });
+          departments.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+          handlers.onEntityDepartments({
+            entityId,
+            departments,
+            departmentIds,
+          });
+        },
+        (err) => forwardError(err, deptPath)
+      )
+    );
+  });
+
   // 2. Positions subcollections per entity
   ENTITY_IDS.forEach((entityId) => {
     const posPath = `entities/${entityId}/positions`;
@@ -215,6 +269,34 @@ export function subscribeOrgCloudData(
       )
     );
   });
+
+  // 2B. Standardized Job Titles catalog
+  const jobTitlesQuery = query(
+    collection(db, 'jobTitles'),
+    where('isPublic', '==', true),
+    limit(300)
+  );
+  unsubscribers.push(
+    onSnapshot(
+      jobTitlesQuery,
+      (snapshot) => {
+        const jobTitles: JobTitleRecord[] = [];
+        const jobTitleIds = new Set<string>();
+        snapshot.forEach((docSnap) => {
+          const jt = hydrateJobTitleFromFirestore(
+            docSnap.data() as Record<string, unknown>,
+            docSnap.id
+          );
+          if (!jt) return;
+          jobTitles.push(jt);
+          jobTitleIds.add(jt.id);
+        });
+        jobTitles.sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+        handlers.onJobTitles({ jobTitles, jobTitleIds });
+      },
+      (err) => forwardError(err, 'jobTitles')
+    )
+  );
 
   // 3. Independent Persons registry
   const personsQuery = query(
@@ -278,10 +360,14 @@ export function subscribeOrgCloudData(
 export async function saveEntityTreeToCloud(params: {
   entity: EntityDefinition;
   positions: PositionRecord[];
+  departments: DepartmentRecord[];
+  jobTitles: JobTitleRecord[];
   offsets: Record<string, CardOffset>;
   collapsedIds: string[];
   persons: PersonRecord[];
   existingCloudPositionIds: Set<string>;
+  existingCloudDepartmentIds: Set<string>;
+  existingCloudJobTitleIds: Set<string>;
   existingCloudPersonIds: Set<string>;
   auditEntry: AuditLogEntry;
   uid: string;
@@ -289,10 +375,14 @@ export async function saveEntityTreeToCloud(params: {
   const {
     entity,
     positions,
+    departments,
+    jobTitles,
     offsets,
     collapsedIds,
     persons,
     existingCloudPositionIds,
+    existingCloudDepartmentIds,
+    existingCloudJobTitleIds,
     existingCloudPersonIds,
     auditEntry,
     uid,
@@ -307,6 +397,22 @@ export async function saveEntityTreeToCloud(params: {
     // 1. Entity metadata + collapsed branches
     const entityPayload = buildEntityPayload(entity, collapsedIds, uid, ts);
     batch.set(doc(db, 'entities', entity.id), entityPayload);
+
+    // 1B. Upsert entity departments (and delete removed cloud departments)
+    const currentDeptIds = new Set<string>();
+    departments.forEach((dept) => {
+      const deptPayload = buildDepartmentPayload(dept, entity.id, uid, ts);
+      currentDeptIds.add(deptPayload.id);
+      batch.set(
+        doc(db, 'entities', entity.id, 'departments', deptPayload.id),
+        deptPayload
+      );
+    });
+    existingCloudDepartmentIds.forEach((oldDeptId) => {
+      if (!currentDeptIds.has(oldDeptId) && isValidDocumentId(oldDeptId, 64)) {
+        batch.delete(doc(db, 'entities', entity.id, 'departments', oldDeptId));
+      }
+    });
 
     // 2. Upsert all current positions for this entity
     const currentPosIds = new Set<string>();
@@ -326,6 +432,14 @@ export async function saveEntityTreeToCloud(params: {
     existingCloudPositionIds.forEach((oldPosId) => {
       if (!currentPosIds.has(oldPosId) && isValidDocumentId(oldPosId, 64)) {
         batch.delete(doc(db, 'entities', entity.id, 'positions', oldPosId));
+      }
+    });
+
+    // 3B. Upsert any new job titles not yet stored in cloud
+    jobTitles.forEach((jt) => {
+      if (!existingCloudJobTitleIds.has(jt.id)) {
+        const jtPayload = buildJobTitlePayload(jt, uid, ts);
+        batch.set(doc(db, 'jobTitles', jtPayload.id), jtPayload);
       }
     });
 
@@ -350,6 +464,139 @@ export async function saveEntityTreeToCloud(params: {
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, entityPath);
+  }
+}
+
+export async function saveDepartmentToCloud(params: {
+  entity: EntityDefinition;
+  collapsedIds: string[];
+  department: DepartmentRecord;
+  allEntityDepartments?: DepartmentRecord[];
+  existingCloudDepartmentIds?: Set<string>;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const {
+    entity,
+    collapsedIds,
+    department,
+    allEntityDepartments,
+    existingCloudDepartmentIds,
+    auditEntry,
+    uid,
+  } = params;
+  const ts = serverTimestamp();
+  const path = `entities/${entity.id}/departments/${department.id}`;
+  try {
+    const batch = writeBatch(db);
+    // Ensure parent entity exists in same batch so existsAfter master gate always passes
+    const entityPayload = buildEntityPayload(entity, collapsedIds, uid, ts);
+    batch.set(doc(db, 'entities', entity.id), entityPayload);
+
+    // If this entity has not seeded its default departments into cloud yet, seed them atomically
+    // alongside the new/updated department so other users never see only 1 lone department!
+    if (
+      allEntityDepartments &&
+      existingCloudDepartmentIds &&
+      existingCloudDepartmentIds.size === 0
+    ) {
+      allEntityDepartments.forEach((d) => {
+        if (d.id === department.id) return;
+        const seedPayload = buildDepartmentPayload(d, entity.id, uid, ts);
+        batch.set(
+          doc(db, 'entities', entity.id, 'departments', seedPayload.id),
+          seedPayload
+        );
+      });
+    }
+
+    const deptPayload = buildDepartmentPayload(department, entity.id, uid, ts);
+    batch.set(doc(db, 'entities', entity.id, 'departments', deptPayload.id), deptPayload);
+
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteDepartmentFromCloud(params: {
+  entityId: EntityId;
+  departmentId: string;
+  existsInCloud: boolean;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { entityId, departmentId, existsInCloud, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `entities/${entityId}/departments/${departmentId}`;
+  try {
+    const batch = writeBatch(db);
+    if (existsInCloud && isValidDocumentId(departmentId, 64)) {
+      batch.delete(doc(db, 'entities', entityId, 'departments', departmentId));
+    }
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveJobTitleToCloud(params: {
+  jobTitle: JobTitleRecord;
+  allJobTitles?: JobTitleRecord[];
+  existingCloudJobTitleIds?: Set<string>;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { jobTitle, allJobTitles, existingCloudJobTitleIds, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `jobTitles/${jobTitle.id}`;
+  try {
+    const batch = writeBatch(db);
+    if (
+      allJobTitles &&
+      existingCloudJobTitleIds &&
+      existingCloudJobTitleIds.size === 0
+    ) {
+      allJobTitles.forEach((jt) => {
+        if (jt.id === jobTitle.id) return;
+        const seedPayload = buildJobTitlePayload(jt, uid, ts);
+        batch.set(doc(db, 'jobTitles', seedPayload.id), seedPayload);
+      });
+    }
+    const payload = buildJobTitlePayload(jobTitle, uid, ts);
+    batch.set(doc(db, 'jobTitles', payload.id), payload);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteJobTitleFromCloud(params: {
+  jobTitleId: string;
+  existsInCloud: boolean;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { jobTitleId, existsInCloud, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `jobTitles/${jobTitleId}`;
+  try {
+    if (existsInCloud && isValidDocumentId(jobTitleId, 64)) {
+      await deleteDoc(doc(db, 'jobTitles', jobTitleId));
+    }
+    const batch = writeBatch(db);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

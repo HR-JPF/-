@@ -23,6 +23,21 @@ export interface EntityDefinition {
   description?: string;
 }
 
+export interface DepartmentRecord {
+  id: string;
+  entityId: EntityId;
+  name: string;
+  level: 'main' | 'sub';
+  parentDepartmentId: string | null;
+  headPositionId: string | null;
+  sortOrder: number;
+}
+
+export interface JobTitleRecord {
+  id: string;
+  title: string;
+}
+
 export interface PersonRecord {
   id: string;
   fullName: string;
@@ -33,6 +48,8 @@ export interface RawPositionSeed {
   employeeName: string | null;
   jobTitle: string;
   department: string;
+  mainDepartment?: string;
+  subDepartment?: string;
   parentPositionId: string | null;
   employmentStatus: EmploymentStatus;
   assignmentType?: AssignmentType;
@@ -45,6 +62,8 @@ export interface PositionRecord extends RawPositionSeed {
   personId: string | null;
   archived: boolean;
   assignmentType: AssignmentType;
+  mainDepartment?: string;
+  subDepartment?: string;
 }
 
 export interface AuditLogEntry {

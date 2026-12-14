@@ -40,10 +40,119 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "UID of the authenticated editor who last saved this entity."
+          "description": "Actor identifier of the last editor."
         }
       },
       "required": ["id", "name", "description", "collapsedIds", "isPublic", "updatedAt", "updatedBy"]
+    },
+    "Department": {
+      "title": "Organizational Department or Sub-Department",
+      "description": "Structured main department (under CEO) or sub-department/section linked to a parent main department and head position.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable department identifier."
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent entity identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Department or section display name."
+        },
+        "level": {
+          "type": "string",
+          "enum": ["main", "sub"],
+          "description": "Whether this is a main department or sub-department."
+        },
+        "parentDepartmentId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Parent main department ID for sub-departments, or empty string for main departments."
+        },
+        "headPositionId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Linked manager/head position ID for automatic reporting resolution, or empty string."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display ordering index."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Actor identifier."
+        }
+      },
+      "required": [
+        "id",
+        "entityId",
+        "name",
+        "level",
+        "parentDepartmentId",
+        "headPositionId",
+        "sortOrder",
+        "isPublic",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "JobTitle": {
+      "title": "Standardized Job Title",
+      "description": "Reusable job title catalog item for dropdown selection across entities.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique job title identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Official standardized job title."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Actor identifier."
+        }
+      },
+      "required": ["id", "title", "isPublic", "createdAt", "createdBy"]
     },
     "Position": {
       "title": "Organizational Position",
@@ -84,7 +193,17 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
-          "description": "Department or unit name."
+          "description": "Primary display department name (sub-department if assigned, otherwise main department)."
+        },
+        "mainDepartment": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Assigned main department name."
+        },
+        "subDepartment": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Assigned sub-department/section name or empty string."
         },
         "parentPositionId": {
           "type": "string",
@@ -136,7 +255,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "UID of the editor who last updated this position."
+          "description": "Actor identifier of the last editor."
         }
       },
       "required": [
@@ -146,6 +265,8 @@
         "employeeName",
         "jobTitle",
         "department",
+        "mainDepartment",
+        "subDepartment",
         "parentPositionId",
         "employmentStatus",
         "assignmentType",
@@ -190,7 +311,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "UID of the editor who created the record."
+          "description": "Actor identifier."
         }
       },
       "required": ["id", "fullName", "isPublic", "createdAt", "createdBy"]
@@ -228,7 +349,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Authenticated UID of the actor."
+          "description": "Actor identifier."
         },
         "entityId": {
           "type": "string",
@@ -251,7 +372,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 300,
-          "description": "Administrative decision or justification."
+          "description": "Administrative decision or default justification."
         },
         "beforeSummary": {
           "type": "string",
@@ -282,36 +403,6 @@
         "afterSummary",
         "isPublic"
       ]
-    },
-    "AdminRole": {
-      "title": "Authorized Editor Role",
-      "description": "RBAC registry granting organizational editing privileges to specific UIDs.",
-      "type": "object",
-      "properties": {
-        "role": {
-          "type": "string",
-          "enum": ["ADMIN_ALL", "HR_TRM", "HR_WTH"],
-          "description": "Assigned institutional editing scope."
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "Display name of the authorized editor."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when role was granted."
-        },
-        "grantedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "UID of the bootstrap admin who granted the role."
-        }
-      },
-      "required": ["role", "displayName", "createdAt", "grantedBy"]
     }
   },
   "firestore": {
@@ -319,9 +410,17 @@
       "schema": { "$ref": "#/entities/OrgEntity" },
       "description": "Independent institutional entities and their tree collapse metadata."
     },
+    "/entities/{entityId}/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Structured main departments and sub-departments belonging to each entity."
+    },
     "/entities/{entityId}/positions/{positionId}": {
       "schema": { "$ref": "#/entities/Position" },
       "description": "Organizational positions belonging to each entity."
+    },
+    "/jobTitles/{titleId}": {
+      "schema": { "$ref": "#/entities/JobTitle" },
+      "description": "Shared standardized job titles catalog."
     },
     "/persons/{personId}": {
       "schema": { "$ref": "#/entities/Person" },
@@ -330,10 +429,6 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable append-only institutional audit trail."
-    },
-    "/admins/{uid}": {
-      "schema": { "$ref": "#/entities/AdminRole" },
-      "description": "RBAC table mapping authenticated UIDs to entity editing scopes."
     }
   }
 }

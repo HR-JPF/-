@@ -45,14 +45,48 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
     }
 
+    function isValidDepartment(data, entityId, deptId) {
+      return data.keys().hasAll([
+          'id', 'entityId', 'name', 'level', 'parentDepartmentId',
+          'headPositionId', 'sortOrder', 'isPublic', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'entityId', 'name', 'level', 'parentDepartmentId',
+          'headPositionId', 'sortOrder', 'isPublic', 'updatedAt', 'updatedBy'
+        ])
+        && isKnownEntityId(entityId)
+        && data.id is string && data.id == deptId && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.entityId is string && data.entityId == entityId && data.entityId.size() >= 2 && data.entityId.size() <= 32 && data.entityId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.level is string && data.level in ['main', 'sub']
+        && data.parentDepartmentId is string && data.parentDepartmentId.size() <= 64 && (data.parentDepartmentId == '' || isValidId(data.parentDepartmentId))
+        && data.headPositionId is string && data.headPositionId.size() <= 64 && (data.headPositionId == '' || isValidId(data.headPositionId))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.isPublic is bool && data.isPublic == true
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidJobTitle(data, titleId) {
+      return data.keys().hasAll(['id', 'title', 'isPublic', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['id', 'title', 'isPublic', 'createdAt', 'createdBy'])
+        && data.id is string && data.id == titleId && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt == request.time
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
     function isValidPosition(data, entityId, positionId) {
       return data.keys().hasAll([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
+          'mainDepartment', 'subDepartment',
           'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus',
           'notes', 'archived', 'offsetX', 'offsetY', 'isPublic', 'updatedAt', 'updatedBy'
         ])
         && data.keys().hasOnly([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
+          'mainDepartment', 'subDepartment',
           'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus',
           'notes', 'archived', 'offsetX', 'offsetY', 'isPublic', 'updatedAt', 'updatedBy'
         ])
@@ -63,6 +97,8 @@ service cloud.firestore {
         && data.employeeName is string && data.employeeName.size() <= 120
         && data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 160
         && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+        && data.mainDepartment is string && data.mainDepartment.size() <= 120
+        && data.subDepartment is string && data.subDepartment.size() <= 120
         && data.parentPositionId is string && data.parentPositionId.size() <= 64 && (data.parentPositionId == '' || isValidId(data.parentPositionId))
         && data.employmentStatus is string && data.employmentStatus in ['active', 'acting', 'vacant', 'unconfirmed', 'temporarily_suspended']
         && data.assignmentType is string && data.assignmentType in ['permanent', 'acting', 'delegated', 'temporary']
@@ -109,7 +145,7 @@ service cloud.firestore {
         && data.isPublic is bool && data.isPublic == true;
     }
 
-    // Collection 1: Organizational Entities (Direct Schema-Validated Access)
+    // Collection 1: Organizational Entities
     match /entities/{entityId} {
       allow get: if isKnownEntityId(entityId) && existing().isPublic == true;
       allow list: if existing().isPublic == true;
@@ -124,7 +160,32 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Collection 2: Entity Positions Subcollection (Master Gate + Atomicity via existsAfter)
+      // Collection 1B: Entity Departments & Sub-Departments
+      match /departments/{deptId} {
+        allow get: if isKnownEntityId(entityId) && isValidId(deptId) && existing().isPublic == true;
+        allow list: if isKnownEntityId(entityId) && existing().isPublic == true;
+
+        allow create: if isKnownEntityId(entityId)
+          && isValidId(deptId)
+          && isValidDepartment(incoming(), entityId, deptId)
+          && existsAfter(/databases/$(database)/documents/entities/$(entityId));
+
+        allow update: if isKnownEntityId(entityId)
+          && isValidId(deptId)
+          && isValidDepartment(incoming(), entityId, deptId)
+          && incoming().id == existing().id
+          && incoming().entityId == existing().entityId
+          && exists(/databases/$(database)/documents/entities/$(entityId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'level', 'parentDepartmentId', 'headPositionId', 'sortOrder', 'updatedAt', 'updatedBy'
+          ]);
+
+        allow delete: if isKnownEntityId(entityId)
+          && isValidId(deptId)
+          && exists(/databases/$(database)/documents/entities/$(entityId));
+      }
+
+      // Collection 2: Entity Positions Subcollection
       match /positions/{positionId} {
         allow get: if isKnownEntityId(entityId) && isValidId(positionId) && existing().isPublic == true;
         allow list: if isKnownEntityId(entityId) && existing().isPublic == true;
@@ -141,8 +202,8 @@ service cloud.firestore {
           && incoming().entityId == existing().entityId
           && exists(/databases/$(database)/documents/entities/$(entityId))
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'personId', 'employeeName', 'jobTitle', 'department', 'parentPositionId',
-            'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
+            'personId', 'employeeName', 'jobTitle', 'department', 'mainDepartment', 'subDepartment',
+            'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
             'offsetX', 'offsetY', 'updatedAt', 'updatedBy'
           ]);
 
@@ -150,6 +211,22 @@ service cloud.firestore {
           && isValidId(positionId)
           && exists(/databases/$(database)/documents/entities/$(entityId));
       }
+    }
+
+    // Collection 2B: Standardized Job Titles Catalog
+    match /jobTitles/{titleId} {
+      allow get: if isValidId(titleId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isValidId(titleId)
+        && isValidJobTitle(incoming(), titleId);
+
+      allow update: if isValidId(titleId)
+        && isValidJobTitle(incoming(), titleId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'createdAt', 'createdBy']);
+
+      allow delete: if isValidId(titleId);
     }
 
     // Collection 3: Independent Persons Registry (Append-Only)
@@ -176,7 +253,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Collection 5: Locked Admin Roles (Not Used in Open-Access Mode)
+    // Collection 5: Locked Admin Roles
     match /admins/{uid} {
       allow read, write: if false;
     }

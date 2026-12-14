@@ -2,9 +2,11 @@ import {
   AssignmentType,
   AuditLogEntry,
   CardOffset,
+  DepartmentRecord,
   EmploymentStatus,
   EntityDefinition,
   EntityId,
+  JobTitleRecord,
   PersonRecord,
   PositionRecord,
   SourceStatus,
@@ -34,6 +36,11 @@ const VALID_SOURCE_STATUSES: ReadonlySet<string> = new Set([
 export function clampOffset(value: number | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(-10000, Math.min(10000, Math.round(value)));
+}
+
+export function clampSortOrder(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(10000, Math.round(value)));
 }
 
 export function truncateString(value: string | null | undefined, maxLen: number): string {
@@ -121,8 +128,137 @@ export function buildEntityPayload(
     collapsedIds: boundedCollapsed,
     isPublic: true,
     updatedAt: timestampSentinel,
-    updatedBy: truncateString(uid, 128),
+    updatedBy: truncateString(uid, 128) || 'ADMIN_ALL',
   };
+}
+
+export interface FirestoreDepartmentPayload {
+  id: string;
+  entityId: EntityId;
+  name: string;
+  level: 'main' | 'sub';
+  parentDepartmentId: string;
+  headPositionId: string;
+  sortOrder: number;
+  isPublic: true;
+  updatedAt: unknown;
+  updatedBy: string;
+}
+
+export function buildDepartmentPayload(
+  dept: DepartmentRecord,
+  entityId: EntityId,
+  uid: string,
+  timestampSentinel: unknown
+): FirestoreDepartmentPayload {
+  if (!KNOWN_ENTITIES.has(entityId)) {
+    throw new Error(`Invalid entity ID: ${entityId}`);
+  }
+  const cleanId = sanitizeDocumentId(dept.id, `${entityId}-DEPT`, 64);
+  const cleanName = truncateString(dept.name, 120);
+  if (!cleanName) {
+    throw new Error('Department name is required');
+  }
+  const level: 'main' | 'sub' = dept.level === 'sub' ? 'sub' : 'main';
+  const cleanParentDeptId =
+    level === 'sub' && dept.parentDepartmentId && isValidDocumentId(dept.parentDepartmentId, 64)
+      ? dept.parentDepartmentId
+      : '';
+  const cleanHeadPosId =
+    dept.headPositionId && isValidDocumentId(dept.headPositionId, 64)
+      ? dept.headPositionId
+      : '';
+
+  return {
+    id: cleanId,
+    entityId,
+    name: cleanName,
+    level,
+    parentDepartmentId: cleanParentDeptId,
+    headPositionId: cleanHeadPosId,
+    sortOrder: clampSortOrder(dept.sortOrder),
+    isPublic: true,
+    updatedAt: timestampSentinel,
+    updatedBy: truncateString(uid, 128) || 'ADMIN_ALL',
+  };
+}
+
+export function hydrateDepartmentFromFirestore(
+  data: Record<string, unknown>,
+  fallbackEntityId: EntityId
+): DepartmentRecord | null {
+  const id = typeof data.id === 'string' ? data.id.trim() : '';
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  if (!id || !name) return null;
+
+  const entityId = (
+    typeof data.entityId === 'string' && KNOWN_ENTITIES.has(data.entityId)
+      ? data.entityId
+      : fallbackEntityId
+  ) as EntityId;
+
+  const level: 'main' | 'sub' = data.level === 'sub' ? 'sub' : 'main';
+  const parentDepartmentId =
+    level === 'sub' &&
+    typeof data.parentDepartmentId === 'string' &&
+    data.parentDepartmentId.trim()
+      ? data.parentDepartmentId.trim()
+      : null;
+  const headPositionId =
+    typeof data.headPositionId === 'string' && data.headPositionId.trim()
+      ? data.headPositionId.trim()
+      : null;
+  const sortOrder =
+    typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder)
+      ? data.sortOrder
+      : 0;
+
+  return {
+    id,
+    entityId,
+    name,
+    level,
+    parentDepartmentId,
+    headPositionId,
+    sortOrder,
+  };
+}
+
+export interface FirestoreJobTitlePayload {
+  id: string;
+  title: string;
+  isPublic: true;
+  createdAt: unknown;
+  createdBy: string;
+}
+
+export function buildJobTitlePayload(
+  jobTitle: JobTitleRecord,
+  uid: string,
+  timestampSentinel: unknown
+): FirestoreJobTitlePayload {
+  const cleanId = sanitizeDocumentId(jobTitle.id, 'JT', 64);
+  const cleanTitle = truncateString(jobTitle.title, 160);
+  if (!cleanTitle) {
+    throw new Error('Job title is required');
+  }
+  return {
+    id: cleanId,
+    title: cleanTitle,
+    isPublic: true,
+    createdAt: timestampSentinel,
+    createdBy: truncateString(uid, 128) || 'ADMIN_ALL',
+  };
+}
+
+export function hydrateJobTitleFromFirestore(
+  data: Record<string, unknown>,
+  docId?: string
+): JobTitleRecord | null {
+  const id = typeof data.id === 'string' && data.id.trim() ? data.id.trim() : (docId || '').trim();
+  const title = typeof data.title === 'string' ? data.title.trim() : '';
+  if (!id || !title) return null;
+  return { id, title };
 }
 
 export interface FirestorePositionPayload {
@@ -132,6 +268,8 @@ export interface FirestorePositionPayload {
   employeeName: string;
   jobTitle: string;
   department: string;
+  mainDepartment: string;
+  subDepartment: string;
   parentPositionId: string;
   employmentStatus: EmploymentStatus;
   assignmentType: AssignmentType;
@@ -177,13 +315,21 @@ export function buildPositionPayload(
     ? pos.sourceStatus
     : 'needs_confirmation';
 
+  const cleanMain = truncateString(pos.mainDepartment || pos.department || '', 120);
+  const cleanSub = truncateString(pos.subDepartment || '', 120);
+  const cleanDept =
+    truncateString(pos.department || cleanSub || cleanMain || 'الإدارة العامة', 120) ||
+    'الإدارة العامة';
+
   return {
     id: cleanId,
     entityId,
     personId: cleanPersonId,
     employeeName: truncateString(pos.employeeName || '', 120),
     jobTitle: truncateString(pos.jobTitle || 'منصب وظيفي', 160) || 'منصب وظيفي',
-    department: truncateString(pos.department || 'الإدارة العامة', 120) || 'الإدارة العامة',
+    department: cleanDept,
+    mainDepartment: cleanMain,
+    subDepartment: cleanSub,
     parentPositionId: cleanParentId,
     employmentStatus,
     assignmentType,
@@ -194,7 +340,7 @@ export function buildPositionPayload(
     offsetY: clampOffset(offset?.y),
     isPublic: true,
     updatedAt: timestampSentinel,
-    updatedBy: truncateString(uid, 128),
+    updatedBy: truncateString(uid, 128) || 'ADMIN_ALL',
   };
 }
 
@@ -221,7 +367,7 @@ export function buildPersonPayload(
     fullName: cleanName,
     isPublic: true,
     createdAt: timestampSentinel,
-    createdBy: truncateString(uid, 128),
+    createdBy: truncateString(uid, 128) || 'ADMIN_ALL',
   };
 }
 
@@ -253,14 +399,18 @@ export function buildAuditLogPayload(
 
   return {
     id: cleanId,
-    timestamp: truncateString(entry.timestamp || new Date().toISOString().slice(0, 16).replace('T', ' '), 40) || '2026-01-01 00:00',
+    timestamp:
+      truncateString(
+        entry.timestamp || new Date().toISOString().slice(0, 16).replace('T', ' '),
+        40
+      ) || '2026-01-01 00:00',
     createdAt: timestampSentinel,
     user: truncateString(entry.user || 'مدير النظام', 120) || 'مدير النظام',
-    actorUid: truncateString(uid, 128),
+    actorUid: truncateString(uid, 128) || 'ADMIN_ALL',
     entityId,
     operation: truncateString(entry.operation || 'تحديث الهيكل', 160) || 'تحديث الهيكل',
     targetId: truncateString(entry.targetId || entityId, 128) || entityId,
-    reason: truncateString(entry.reason || 'إجراء إداري', 300) || 'إجراء إداري',
+    reason: truncateString(entry.reason || 'تعديل إداري', 300) || 'تعديل إداري',
     beforeSummary: serializeSummary(entry.before, 2000),
     afterSummary: serializeSummary(entry.after, 2000),
     isPublic: true,
@@ -277,20 +427,30 @@ export function hydratePositionFromFirestore(
       : fallbackEntityId
   ) as EntityId;
 
-  const offsetX = typeof data.offsetX === 'number' && Number.isFinite(data.offsetX) ? data.offsetX : 0;
-  const offsetY = typeof data.offsetY === 'number' && Number.isFinite(data.offsetY) ? data.offsetY : 0;
+  const offsetX =
+    typeof data.offsetX === 'number' && Number.isFinite(data.offsetX) ? data.offsetX : 0;
+  const offsetY =
+    typeof data.offsetY === 'number' && Number.isFinite(data.offsetY) ? data.offsetY : 0;
   const hasOffset = offsetX !== 0 || offsetY !== 0;
+
+  const mainDepartment =
+    typeof data.mainDepartment === 'string' ? data.mainDepartment.trim() : '';
+  const subDepartment =
+    typeof data.subDepartment === 'string' ? data.subDepartment.trim() : '';
 
   const position: PositionRecord = {
     id: String(data.id || ''),
     entityId,
-    personId: typeof data.personId === 'string' && data.personId.trim() ? data.personId : null,
+    personId:
+      typeof data.personId === 'string' && data.personId.trim() ? data.personId : null,
     employeeName:
       typeof data.employeeName === 'string' && data.employeeName.trim()
         ? data.employeeName
         : null,
     jobTitle: String(data.jobTitle || ''),
     department: String(data.department || ''),
+    mainDepartment: mainDepartment || undefined,
+    subDepartment: subDepartment || undefined,
     parentPositionId:
       typeof data.parentPositionId === 'string' && data.parentPositionId.trim()
         ? data.parentPositionId
@@ -318,7 +478,8 @@ export function hydrateAuditLogFromFirestore(
   data: Record<string, unknown>
 ): AuditLogEntry {
   const entityId = (
-    data.entityId === 'ALL' || (typeof data.entityId === 'string' && KNOWN_ENTITIES.has(data.entityId))
+    data.entityId === 'ALL' ||
+    (typeof data.entityId === 'string' && KNOWN_ENTITIES.has(data.entityId))
       ? data.entityId
       : 'ALL'
   ) as EntityId | 'ALL';

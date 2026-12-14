@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CardOffset, DisplayMode, PositionRecord } from '../types/org';
+import { CardOffset, DepartmentRecord, DisplayMode, PositionRecord } from '../types/org';
+import { resolvePositionDepartments } from '../utils/orgCatalogs';
 
 interface OrgChartCanvasProps {
   displayMode: DisplayMode;
   focusDepartment: string;
   departments: string[];
+  entityDepartments: DepartmentRecord[];
   allActiveCountInDept: number;
   onChangeFocusDepartment: (dept: string) => void;
   onExitDeptFocus: () => void;
@@ -16,6 +18,7 @@ interface OrgChartCanvasProps {
   onResetLayout: () => void;
   onDropReparent: (draggedId: string, targetId: string) => void;
   onEditPosition: (posId: string) => void;
+  onClonePosition: (posId: string) => void;
   onOpenDepartmentTree: (deptName: string) => void;
   getPersonName: (personId: string | null) => string | null;
   getPersonPositions: (personId: string) => PositionRecord[];
@@ -36,6 +39,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   displayMode,
   focusDepartment,
   departments,
+  entityDepartments,
   allActiveCountInDept,
   onChangeFocusDepartment,
   onExitDeptFocus,
@@ -47,6 +51,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   onResetLayout,
   onDropReparent,
   onEditPosition,
+  onClonePosition,
   onOpenDepartmentTree,
   getPersonName,
   getPersonPositions,
@@ -380,19 +385,36 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            aria-label={`تعديل المنصب ${pos.jobTitle}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onEditPosition(pos.id);
-            }}
-            className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant hover:text-primary cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-              edit
-            </span>
-          </button>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              title="نسخ البطاقة الوظيفية"
+              aria-label={`نسخ بطاقة ${pos.jobTitle}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClonePosition(pos.id);
+              }}
+              className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant hover:text-secondary cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                content_copy
+              </span>
+            </button>
+            <button
+              type="button"
+              title="تعديل المنصب"
+              aria-label={`تعديل المنصب ${pos.jobTitle}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditPosition(pos.id);
+              }}
+              className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-surface-container text-on-surface-variant hover:text-primary cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                edit
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Employee Name */}
@@ -415,24 +437,34 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
         </p>
 
         {/* Footer: Department + ID */}
-        <div className="flex items-center justify-between gap-2 pt-gutter-sm border-t border-border-subtle">
-          <button
-            type="button"
-            data-dept-link="true"
-            title="اضغط لفتح شجرة هذه الإدارة فقط"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenDepartmentTree(pos.department);
-            }}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-body-sm" aria-hidden="true">
-              account_tree
-            </span>
-            <span>{pos.department}</span>
-          </button>
-          <span className="font-mono text-mono-sm text-on-surface-variant">{pos.id}</span>
-        </div>
+        {(() => {
+          const resolvedDept = resolvePositionDepartments(pos, entityDepartments);
+          const deptChipLabel = resolvedDept.subDepartment
+            ? `${resolvedDept.mainDepartment} / ${resolvedDept.subDepartment}`
+            : resolvedDept.mainDepartment || pos.department;
+          return (
+            <div className="flex items-center justify-between gap-2 pt-gutter-sm border-t border-border-subtle">
+              <button
+                type="button"
+                data-dept-link="true"
+                title="اضغط لفتح شجرة هذه الإدارة فقط"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDepartmentTree(resolvedDept.mainDepartment || pos.department);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer max-w-[160px] truncate"
+              >
+                <span className="material-symbols-outlined text-body-sm shrink-0" aria-hidden="true">
+                  account_tree
+                </span>
+                <span className="truncate">{deptChipLabel}</span>
+              </button>
+              <span className="font-mono text-mono-sm text-on-surface-variant shrink-0">
+                {pos.id}
+              </span>
+            </div>
+          );
+        })()}
 
         {/* Expand/Collapse Branch Button */}
         {hasChildren && (
@@ -470,12 +502,12 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   };
 
   return (
-    <div id="chart-view-container" className="flex-1 relative overflow-hidden flex flex-col">
+    <div id="chart-view-container" className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
       {/* Department Focus Banner */}
       {displayMode === 'department-focus' && (
         <div
           id="dept-focus-banner"
-          className="bg-secondary-container text-on-secondary-container px-gutter-lg md:px-page-margin py-gutter-sm border-b border-border-subtle flex flex-wrap items-center justify-between gap-gutter-sm"
+          className="shrink-0 bg-secondary-container text-on-secondary-container px-gutter-lg md:px-page-margin py-gutter-sm border-b border-border-subtle flex flex-wrap items-center justify-between gap-gutter-sm"
         >
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -523,7 +555,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
         onPointerUp={handleViewportPointerUp}
         onWheel={handleViewportWheel}
         className={[
-          'chart-viewport-bg flex-1 relative overflow-hidden min-h-[580px] flex justify-center focus:outline-none',
+          'chart-viewport-bg flex-1 min-h-0 relative overflow-hidden flex justify-center focus:outline-none',
           isPanning ? 'is-panning' : '',
         ]
           .filter(Boolean)

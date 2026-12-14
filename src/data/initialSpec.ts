@@ -1,12 +1,19 @@
 import {
   AuditLogEntry,
+  DepartmentRecord,
   EntityDefinition,
   EntityId,
+  JobTitleRecord,
   PersonRecord,
   PositionRecord,
   RawPositionSeed,
   RoleScope,
 } from '../types/org';
+import {
+  createDefaultDepartmentsByEntity,
+  createDefaultJobTitles,
+  resolvePositionDepartments,
+} from '../utils/orgCatalogs';
 
 export const ROLE_SCOPE_OPTIONS: { value: RoleScope; label: string }[] = [
   { value: 'ADMIN_ALL', label: 'صلاحية: مدير النظام المؤسسي (جميع الكيانات)' },
@@ -74,6 +81,8 @@ export const INITIAL_SPEC: {
 
 export function createInitialStoreState(): {
   entities: EntityDefinition[];
+  departmentsByEntity: Record<EntityId, DepartmentRecord[]>;
+  jobTitles: JobTitleRecord[];
   persons: PersonRecord[];
   positionsByEntity: Record<EntityId, PositionRecord[]>;
   cardOffsetsByEntity: Record<EntityId, Record<string, { x: number; y: number }>>;
@@ -93,6 +102,8 @@ export function createInitialStoreState(): {
     return pid;
   };
 
+  const departmentsByEntity = createDefaultDepartmentsByEntity();
+
   const positionsByEntity: Record<EntityId, PositionRecord[]> = {
     TRM: [],
     WTH: [],
@@ -100,14 +111,22 @@ export function createInitialStoreState(): {
   };
 
   (Object.keys(INITIAL_SPEC.entitiesData) as EntityId[]).forEach((entityId) => {
-    positionsByEntity[entityId] = INITIAL_SPEC.entitiesData[entityId].map((pos) => ({
-      ...pos,
-      entityId,
-      personId: getOrCreatePersonId(pos.employeeName),
-      archived: false,
-      assignmentType: pos.assignmentType || 'permanent',
-    }));
+    const entityDepts = departmentsByEntity[entityId] || [];
+    positionsByEntity[entityId] = INITIAL_SPEC.entitiesData[entityId].map((pos) => {
+      const resolved = resolvePositionDepartments(pos, entityDepts);
+      return {
+        ...pos,
+        mainDepartment: resolved.mainDepartment,
+        subDepartment: resolved.subDepartment,
+        entityId,
+        personId: getOrCreatePersonId(pos.employeeName),
+        archived: false,
+        assignmentType: pos.assignmentType || 'permanent',
+      };
+    });
   });
+
+  const jobTitles = createDefaultJobTitles(positionsByEntity);
 
   const auditLogs: AuditLogEntry[] = [
     {
@@ -125,6 +144,8 @@ export function createInitialStoreState(): {
 
   return {
     entities: INITIAL_SPEC.entities.map((e) => ({ ...e })),
+    departmentsByEntity,
+    jobTitles,
     persons,
     positionsByEntity,
     cardOffsetsByEntity: { TRM: {}, WTH: {}, GRS: {} },

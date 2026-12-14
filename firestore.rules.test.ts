@@ -3,10 +3,14 @@ import fs from 'node:fs';
 import test from 'node:test';
 import {
   buildAuditLogPayload,
+  buildDepartmentPayload,
   buildEntityPayload,
+  buildJobTitlePayload,
   buildPersonPayload,
   buildPositionPayload,
   clampOffset,
+  hydrateDepartmentFromFirestore,
+  hydrateJobTitleFromFirestore,
   hydratePositionFromFirestore,
   isValidDocumentId,
 } from './src/utils/firestoreSanitizers.ts';
@@ -19,9 +23,11 @@ test('firestore.rules enforces all mandatory schema and integrity pillars', () =
   // Pillar 1: Known entity whitelist & locked admins table
   assert.match(rulesSource, /entityId in \['TRM', 'WTH', 'GRS'\]/);
   assert.match(rulesSource, /match \/admins\/\{uid\}\s*\{\s*allow read, write: if false;/);
-  // Pillar 2: Strict hasAll / hasOnly schema enforcement
+  // Pillar 2: Strict hasAll / hasOnly schema enforcement + departments & jobTitles tables
   assert.match(rulesSource, /data\.keys\(\)\.hasAll/);
   assert.match(rulesSource, /data\.keys\(\)\.hasOnly/);
+  assert.match(rulesSource, /match \/departments\/\{deptId\}/);
+  assert.match(rulesSource, /match \/jobTitles\/\{titleId\}/);
   // Pillar 3: Immutable auditLogs & append-only persons
   assert.match(rulesSource, /match \/auditLogs\/\{logId\}[\s\S]*allow update: if false;\s*allow delete: if false;/);
   // Pillar 4: Master Gate with existsAfter on create and exists on update/delete
@@ -43,7 +49,7 @@ test('Dirty Dozen payload sanitizers reject/normalize adversarial inputs', () =>
   assert.equal(clampOffset(999999), 10000);
   assert.equal(clampOffset(-999999), -10000);
 
-  // 2. Oversized fields & invalid enums on Position
+  // 2. Oversized fields & invalid enums on Position (including mainDepartment & subDepartment)
   const posPayload = buildPositionPayload(
     {
       id: 'TRM-NEW-1',
@@ -52,6 +58,8 @@ test('Dirty Dozen payload sanitizers reject/normalize adversarial inputs', () =>
       employeeName: 'أ'.repeat(250),
       jobTitle: 'م'.repeat(300),
       department: 'إ'.repeat(200),
+      mainDepartment: 'ر'.repeat(200),
+      subDepartment: 'ف'.repeat(200),
       parentPositionId: 'bad/path',
       employmentStatus: 'hacked' as never,
       assignmentType: 'invalid' as never,
@@ -70,6 +78,8 @@ test('Dirty Dozen payload sanitizers reject/normalize adversarial inputs', () =>
   assert.equal(posPayload.employeeName.length, 120);
   assert.equal(posPayload.jobTitle.length, 160);
   assert.equal(posPayload.department.length, 120);
+  assert.equal(posPayload.mainDepartment.length, 120);
+  assert.equal(posPayload.subDepartment.length, 120);
   assert.equal(posPayload.notes.length, 600);
   assert.equal(posPayload.employmentStatus, 'unconfirmed');
   assert.equal(posPayload.assignmentType, 'permanent');
@@ -96,7 +106,47 @@ test('Dirty Dozen payload sanitizers reject/normalize adversarial inputs', () =>
     buildEntityPayload({ id: 'ROGUE' as never, name: 'Test' }, [], 'uid-123', sentinel)
   );
 
-  // 5. Person & AuditLog payload limits
+  // 5. Department & JobTitle payload sanitizers + hydration
+  const deptPayload = buildDepartmentPayload(
+    {
+      id: 'TRM-SUB-NEW',
+      entityId: 'TRM',
+      name: '  قسم المشتريات  ',
+      level: 'sub',
+      parentDepartmentId: 'TRM-DEPT-FINANCE',
+      headPositionId: '../bad',
+      sortOrder: 999999,
+    },
+    'TRM',
+    'uid-123',
+    sentinel
+  );
+  assert.equal(deptPayload.name, 'قسم المشتريات');
+  assert.equal(deptPayload.headPositionId, '');
+  assert.equal(deptPayload.sortOrder, 10000);
+  assert.equal(deptPayload.isPublic, true);
+
+  const hydratedDept = hydrateDepartmentFromFirestore(
+    deptPayload as unknown as Record<string, unknown>,
+    'TRM'
+  );
+  assert.ok(hydratedDept);
+  assert.equal(hydratedDept?.parentDepartmentId, 'TRM-DEPT-FINANCE');
+  assert.equal(hydratedDept?.headPositionId, null);
+
+  const jtPayload = buildJobTitlePayload(
+    { id: 'JT-001', title: '  مدير مشاريع  ' },
+    'uid-123',
+    sentinel
+  );
+  assert.equal(jtPayload.title, 'مدير مشاريع');
+  assert.equal(jtPayload.isPublic, true);
+  const hydratedJt = hydrateJobTitleFromFirestore(
+    jtPayload as unknown as Record<string, unknown>
+  );
+  assert.deepEqual(hydratedJt, { id: 'JT-001', title: 'مدير مشاريع' });
+
+  // 6. Person & AuditLog payload limits
   const personPayload = buildPersonPayload(
     { id: 'PER-001', fullName: '  أحمد محمد  ' },
     'uid-123',
@@ -124,12 +174,22 @@ test('Dirty Dozen payload sanitizers reject/normalize adversarial inputs', () =>
   assert.equal(auditPayload.actorUid, 'uid-123');
   assert.equal(auditPayload.isPublic, true);
 
-  // 6. Hydration round-trip preserves empty strings as null & extracts non-zero offsets
+  // 7. Hydration round-trip preserves empty strings as null & extracts non-zero offsets + main/sub dept
   const hydrated = hydratePositionFromFirestore(
-    { ...posPayload, personId: '', parentPositionId: '', offsetX: 120, offsetY: -40 },
+    {
+      ...posPayload,
+      personId: '',
+      parentPositionId: '',
+      mainDepartment: 'الإدارة المالية',
+      subDepartment: 'الحسابات',
+      offsetX: 120,
+      offsetY: -40,
+    },
     'TRM'
   );
   assert.equal(hydrated.position.personId, null);
   assert.equal(hydrated.position.parentPositionId, null);
+  assert.equal(hydrated.position.mainDepartment, 'الإدارة المالية');
+  assert.equal(hydrated.position.subDepartment, 'الحسابات');
   assert.deepEqual(hydrated.offset, { x: 120, y: -40 });
 });

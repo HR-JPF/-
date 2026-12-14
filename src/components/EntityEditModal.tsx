@@ -119,15 +119,14 @@ export const EntityEditModal: React.FC<EntityEditModalProps> = ({
               htmlFor="entity-reason-input"
               className="block font-label text-label-sm text-on-surface mb-1"
             >
-              سبب التعديل (للتوثيق في سجل التدقيق) *
+              سبب التعديل (اختياري للتدقيق)
             </label>
             <input
               id="entity-reason-input"
               type="text"
-              required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="مثال: تحديث المسمى الرسمي للشركة"
+              placeholder="مثال: تحديث المسمى الرسمي للشركة (اختياري)"
               className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary"
             />
           </div>
