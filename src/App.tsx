@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuditModal } from './components/AuditModal';
 import { EmployeeListView } from './components/EmployeeListView';
 import { EntityEditModal } from './components/EntityEditModal';
@@ -9,6 +10,13 @@ import { PersonsModal } from './components/PersonsModal';
 import { PositionModal } from './components/PositionModal';
 import { Toolbar } from './components/Toolbar';
 import { createInitialStoreState, INITIAL_SPEC, ROLE_SCOPE_OPTIONS } from './data/initialSpec';
+import { auth, googleProvider } from './firebase';
+import {
+  addPersonToCloud,
+  resolveServerRoleScope,
+  saveEntityTreeToCloud,
+  subscribeOrgCloudData,
+} from './services/orgFirestore';
 import {
   AssignmentType,
   AuditLogEntry,
@@ -80,6 +88,23 @@ function persistStore(nextStore: PersistedStore): boolean {
 export default function App() {
   const [store, setStore] = useState<PersistedStore>(() => loadInitialStore());
   const [dirtyEntities, setDirtyEntities] = useState<Set<EntityId>>(() => new Set());
+  const dirtyEntitiesRef = useRef<Set<EntityId>>(dirtyEntities);
+  dirtyEntitiesRef.current = dirtyEntities;
+
+  // Firebase Auth & RBAC state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [serverRoleScope, setServerRoleScope] = useState<RoleScope>('VIEWER');
+  const [roleScope, setRoleScope] = useState<RoleScope>('VIEWER');
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Track cloud document IDs so batch saves only delete removed positions and create new persons
+  const cloudPositionIdsRef = useRef<Record<EntityId, Set<string>>>({
+    TRM: new Set(),
+    WTH: new Set(),
+    GRS: new Set(),
+  });
+  const cloudPersonIdsRef = useRef<Set<string>>(new Set());
 
   const [activeEntityId, setActiveEntityId] = useState<EntityId>('TRM');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('full-chart');
@@ -87,7 +112,6 @@ export default function App() {
   const [departmentFilter, setDepartmentFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ACTIVE_ALL');
   const [focusDepartment, setFocusDepartment] = useState('');
-  const [roleScope, setRoleScope] = useState<RoleScope>('ADMIN_ALL');
   const [resetSignal, setResetSignal] = useState(0);
 
   // Modals
@@ -111,13 +135,170 @@ export default function App() {
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    }, 3600);
   }, []);
 
+  // Auth listener
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      setAuthUser(user);
+      if (!user) {
+        setServerRoleScope('VIEWER');
+        setRoleScope('VIEWER');
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const resolved = await resolveServerRoleScope(user);
+        if (!active) return;
+        setServerRoleScope(resolved);
+        setRoleScope(resolved);
+      } catch {
+        if (!active) return;
+        setServerRoleScope('VIEWER');
+        setRoleScope('VIEWER');
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Real-time Firestore cloud sync (public read for all visitors + live updates across devices)
+  useEffect(() => {
+    const unsubscribe = subscribeOrgCloudData({
+      onEntities: ({ entities, collapsedByEntity, savedEntityIds, latestUpdatedAt }) => {
+        if (savedEntityIds.size === 0) return;
+        setStore((prev) => {
+          const nextEntities = prev.entities.map((existing) => {
+            if (dirtyEntitiesRef.current.has(existing.id)) return existing;
+            const cloudMatch = entities.find((e) => e.id === existing.id);
+            return cloudMatch ? { ...existing, ...cloudMatch } : existing;
+          });
+          const nextCollapsed = { ...prev.collapsedIdsByEntity };
+          (Object.keys(collapsedByEntity) as EntityId[]).forEach((eid) => {
+            if (!dirtyEntitiesRef.current.has(eid) && collapsedByEntity[eid]) {
+              nextCollapsed[eid] = collapsedByEntity[eid]!;
+            }
+          });
+          const nextStore: PersistedStore = {
+            ...prev,
+            entities: nextEntities,
+            collapsedIdsByEntity: nextCollapsed,
+            lastUpdated: latestUpdatedAt || prev.lastUpdated,
+          };
+          persistStore(nextStore);
+          return nextStore;
+        });
+      },
+      onEntityPositions: ({ entityId, positions, offsets, positionIds }) => {
+        cloudPositionIdsRef.current[entityId] = positionIds;
+        // Before first cloud save of this entity, keep initial seed visible
+        if (positionIds.size === 0) return;
+        if (dirtyEntitiesRef.current.has(entityId)) return;
+        setStore((prev) => {
+          const nextStore: PersistedStore = {
+            ...prev,
+            positionsByEntity: {
+              ...prev.positionsByEntity,
+              [entityId]: positions,
+            },
+            cardOffsetsByEntity: {
+              ...prev.cardOffsetsByEntity,
+              [entityId]: offsets,
+            },
+          };
+          persistStore(nextStore);
+          return nextStore;
+        });
+      },
+      onPersons: ({ persons, personIds }) => {
+        cloudPersonIdsRef.current = personIds;
+        if (persons.length === 0) return;
+        setStore((prev) => {
+          const byId = new Map<string, PersonRecord>();
+          prev.persons.forEach((p) => byId.set(p.id, p));
+          persons.forEach((p) => byId.set(p.id, p));
+          const merged = Array.from(byId.values()).sort((a, b) =>
+            a.id.localeCompare(b.id)
+          );
+          const nextStore: PersistedStore = { ...prev, persons: merged };
+          persistStore(nextStore);
+          return nextStore;
+        });
+      },
+      onAuditLogs: ({ logs }) => {
+        if (logs.length === 0) return;
+        setStore((prev) => {
+          const nextStore: PersistedStore = {
+            ...prev,
+            auditLogs: logs,
+            lastUpdated: logs[0]?.timestamp || prev.lastUpdated,
+          };
+          persistStore(nextStore);
+          return nextStore;
+        });
+      },
+      onError: () => {
+        showToast('تعذر مزامنة التحديثات الحية من قاعدة البيانات السحابية.', 'error');
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [showToast]);
+
+  const handleSignIn = useCallback(async () => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const resolved = await resolveServerRoleScope(result.user);
+      setServerRoleScope(resolved);
+      setRoleScope(resolved);
+      if (resolved === 'VIEWER') {
+        showToast('تم تسجيل الدخول بوضع العرض فقط (الحساب غير مضاف لقائمة المحررين).', 'info');
+      } else {
+        showToast(`مرحباً ${result.user.displayName || result.user.email} — يمكنك الآن التعديل والحفظ السحابي.`);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user') return;
+      if (code === 'auth/unauthorized-domain') {
+        showToast('يرجى إضافة هذا النطاق في إعدادات Authorized Domains داخل Firebase Console.', 'error');
+        return;
+      }
+      showToast('تعذر إتمام تسجيل الدخول بحساب Google. يرجى المحاولة مرة أخرى.', 'error');
+    }
+  }, [showToast]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setServerRoleScope('VIEWER');
+      setRoleScope('VIEWER');
+      showToast('تم تسجيل الخروج بنجاح.');
+    } catch {
+      showToast('تعذر تسجيل الخروج حالياً.', 'error');
+    }
+  }, [showToast]);
+
   const canEditActiveEntity = useCallback(
-    () => canEditEntity(roleScope, activeEntityId),
-    [roleScope, activeEntityId]
+    () => Boolean(authUser) && canEditEntity(roleScope, activeEntityId),
+    [authUser, roleScope, activeEntityId]
   );
+
+  const notifyEditBlocked = useCallback(() => {
+    if (!authUser) {
+      showToast('يرجى تسجيل الدخول أولاً من زر "تسجيل الدخول للتعديل" لحفظ التعديلات للجميع.', 'error');
+      return;
+    }
+    showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
+  }, [authUser, showToast]);
 
   const activeEntity = useMemo(
     () => store.entities.find((e) => e.id === activeEntityId) || store.entities[0],
@@ -231,12 +412,17 @@ export default function App() {
       after: unknown,
       reason: string,
       entityId: EntityId | 'ALL' = activeEntityId
-    ): { logs: AuditLogEntry[]; timestamp: string } => {
+    ): { entry: AuditLogEntry; logs: AuditLogEntry[]; timestamp: string } => {
       const ts = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const uniqueSuffix = `${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`.toUpperCase();
+      const actorName =
+        authUser?.displayName || authUser?.email || getRoleLabel();
       const entry: AuditLogEntry = {
-        id: `AUD-${String(prevLogs.length + 1).padStart(4, '0')}`,
+        id: `AUD-${uniqueSuffix}`,
         timestamp: ts,
-        user: getRoleLabel(),
+        user: actorName,
         entityId,
         operation,
         targetId,
@@ -244,9 +430,9 @@ export default function App() {
         before,
         after,
       };
-      return { logs: [entry, ...prevLogs], timestamp: ts };
+      return { entry, logs: [entry, ...prevLogs], timestamp: ts };
     },
-    [activeEntityId, getRoleLabel]
+    [activeEntityId, authUser, getRoleLabel]
   );
 
   // Handlers
@@ -269,14 +455,19 @@ export default function App() {
     setResetSignal((s) => s + 1);
   };
 
-  const handleSaveTreeChanges = () => {
-    if (!canEditActiveEntity()) {
-      showToast('صلاحيتك الحالية لا تسمح بحفظ تعديلات هذا الكيان.', 'error');
+  const handleSaveTreeChanges = async () => {
+    if (!canEditActiveEntity() || !authUser) {
+      notifyEditBlocked();
       return;
     }
+    if (isSaving) return;
+
     const entityPositions = store.positionsByEntity[activeEntityId] || [];
-    const offsetsCount = Object.keys(store.cardOffsetsByEntity[activeEntityId] || {}).length;
-    const { logs, timestamp } = createAuditEntry(
+    const entityOffsets = store.cardOffsetsByEntity[activeEntityId] || {};
+    const entityCollapsed = store.collapsedIdsByEntity[activeEntityId] || [];
+    const offsetsCount = Object.keys(entityOffsets).length;
+
+    const { entry, logs, timestamp } = createAuditEntry(
       store.auditLogs,
       'حفظ تعديلات الشجرة والهيكل',
       activeEntityId,
@@ -289,36 +480,54 @@ export default function App() {
       `حفظ واعتماد تعديلات شجرة ${activeEntity.name}`
     );
 
-    const nextStore: PersistedStore = {
-      ...store,
-      auditLogs: logs,
-      lastUpdated: timestamp,
-    };
+    setIsSaving(true);
+    try {
+      await saveEntityTreeToCloud({
+        entity: activeEntity,
+        positions: entityPositions,
+        offsets: entityOffsets,
+        collapsedIds: entityCollapsed,
+        persons: store.persons,
+        existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
+        existingCloudPersonIds: cloudPersonIdsRef.current,
+        auditEntry: entry,
+        uid: authUser.uid,
+      });
 
-    const ok = persistStore(nextStore);
-    if (!ok) {
-      showToast('تعذر حفظ البيانات في المتصفح (تحقق من مساحة التخزين).', 'error');
-      return;
+      const nextStore: PersistedStore = {
+        ...store,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      persistStore(nextStore);
+      setStore(nextStore);
+      setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
+      showToast(`تم حفظ تعديلات شجرة "${activeEntity.name}" في قاعدة البيانات السحابية بنجاح.`);
+    } catch {
+      showToast('تعذر حفظ التعديلات في قاعدة البيانات السحابية. تحقق من صلاحيات الحساب واتصال الإنترنت.', 'error');
+    } finally {
+      setIsSaving(false);
     }
-
-    setStore(nextStore);
-    setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
-    showToast(`تم حفظ تعديلات شجرة "${activeEntity.name}" بنجاح.`);
   };
 
   const handleOpenEditActiveEntity = () => {
     if (!canEditActiveEntity()) {
-      showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
+      notifyEditBlocked();
       return;
     }
     setEntityEditModalOpen(true);
   };
 
-  const handleSaveEntityDetails = (updates: {
+  const handleSaveEntityDetails = async (updates: {
     name: string;
     description: string;
     reason: string;
   }) => {
+    if (!canEditActiveEntity() || !authUser) {
+      notifyEditBlocked();
+      return;
+    }
+
     const before = { name: activeEntity.name, description: activeEntity.description || '' };
     let nextEntities: EntityDefinition[];
     try {
@@ -328,27 +537,46 @@ export default function App() {
       return;
     }
 
-    const { logs, timestamp } = createAuditEntry(
+    const updatedEntity = nextEntities.find((e) => e.id === activeEntityId) || activeEntity;
+    const { entry, logs, timestamp } = createAuditEntry(
       store.auditLogs,
       'تعديل بيانات الشركة / الكيان',
       activeEntityId,
       before,
-      { name: updates.name, description: updates.description },
+      { name: updatedEntity.name, description: updatedEntity.description || '' },
       updates.reason
     );
 
-    const nextStore: PersistedStore = {
-      ...store,
-      entities: nextEntities,
-      auditLogs: logs,
-      lastUpdated: timestamp,
-    };
+    setIsSaving(true);
+    try {
+      await saveEntityTreeToCloud({
+        entity: updatedEntity,
+        positions: store.positionsByEntity[activeEntityId] || [],
+        offsets: store.cardOffsetsByEntity[activeEntityId] || {},
+        collapsedIds: store.collapsedIdsByEntity[activeEntityId] || [],
+        persons: store.persons,
+        existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
+        existingCloudPersonIds: cloudPersonIdsRef.current,
+        auditEntry: entry,
+        uid: authUser.uid,
+      });
 
-    setStore(nextStore);
-    persistStore(nextStore);
-    setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
-    setEntityEditModalOpen(false);
-    showToast(`تم حفظ تعديل بيانات "${updates.name}" بنجاح.`);
+      const nextStore: PersistedStore = {
+        ...store,
+        entities: nextEntities,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
+      setEntityEditModalOpen(false);
+      showToast(`تم حفظ تعديل بيانات "${updatedEntity.name}" في قاعدة البيانات السحابية بنجاح.`);
+    } catch {
+      showToast('تعذر حفظ تعديل بيانات الشركة في قاعدة البيانات السحابية.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDepartmentFilterChange = (dept: string) => {
@@ -379,7 +607,7 @@ export default function App() {
 
   const handleOpenAddPosition = () => {
     if (!canEditActiveEntity()) {
-      showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
+      notifyEditBlocked();
       return;
     }
     setPositionModalState({ open: true, mode: 'add', posId: null });
@@ -387,7 +615,7 @@ export default function App() {
 
   const handleOpenEditPosition = (posId: string) => {
     if (!canEditActiveEntity()) {
-      showToast('صلاحيتك الحالية لا تسمح بتعديل بيانات هذا الكيان (عزل الكيانات مفعل).', 'error');
+      notifyEditBlocked();
       return;
     }
     setPositionModalState({ open: true, mode: 'edit', posId });
@@ -673,9 +901,9 @@ export default function App() {
     showToast('تم نقل تبعية المنصب — اضغط "حفظ تعديلات الشجرة" لاعتماد الحفظ.');
   };
 
-  const handleAddPerson = (fullName: string) => {
-    if (roleScope === 'VIEWER') {
-      showToast('صلاحية العرض لا تسمح بإضافة أشخاص جدد.', 'error');
+  const handleAddPerson = async (fullName: string) => {
+    if (!authUser || roleScope === 'VIEWER') {
+      notifyEditBlocked();
       return;
     }
     const existing = store.persons.find((p) => p.fullName === fullName);
@@ -683,25 +911,41 @@ export default function App() {
       showToast(`الموظف "${fullName}" مسجل مسبقاً برمز ${existing.id}.`, 'error');
       return;
     }
-    const pid = `PER-${String(store.persons.length + 1).padStart(3, '0')}`;
+    const existingIds = new Set(store.persons.map((p) => p.id));
+    let num = store.persons.length + 1;
+    let pid = `PER-${String(num).padStart(3, '0')}`;
+    while (existingIds.has(pid)) {
+      num += 1;
+      pid = `PER-${String(num).padStart(3, '0')}`;
+    }
     const newPerson: PersonRecord = { id: pid, fullName };
-    const { logs, timestamp } = createAuditEntry(
+    const { entry, logs, timestamp } = createAuditEntry(
       store.auditLogs,
       'إضافة ملف شخص مستقل',
       pid,
       null,
       newPerson,
-      'إضافة موظف جديد بصلاحية الموارد البشرية'
+      'إضافة موظف جديد بصلاحية الموارد البشرية',
+      activeEntityId
     );
-    const nextStore: PersistedStore = {
-      ...store,
-      persons: [...store.persons, newPerson],
-      auditLogs: logs,
-      lastUpdated: timestamp,
-    };
-    setStore(nextStore);
-    persistStore(nextStore);
-    showToast('تمت إضافة الموظف إلى السجل المستقل.');
+    try {
+      await addPersonToCloud({
+        person: newPerson,
+        auditEntry: entry,
+        uid: authUser.uid,
+      });
+      const nextStore: PersistedStore = {
+        ...store,
+        persons: [...store.persons, newPerson],
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast('تمت إضافة الموظف وحفظه في قاعدة البيانات السحابية.');
+    } catch {
+      showToast('تعذر حفظ الموظف في قاعدة البيانات السحابية.', 'error');
+    }
   };
 
   const handleApplyImport = (rawJson: string): boolean => {
@@ -780,11 +1024,20 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-background text-on-background">
       <Header
         lastUpdated={store.lastUpdated}
+        authUser={
+          authUser
+            ? { displayName: authUser.displayName, email: authUser.email }
+            : null
+        }
+        authLoading={authLoading}
+        serverRoleScope={serverRoleScope}
         roleScope={roleScope}
         onRoleScopeChange={(nextScope) => {
           setRoleScope(nextScope);
           showToast(`تم تحديث نطاق الصلاحية إلى: ${getRoleLabel(nextScope)}`);
         }}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
         auditCount={store.auditLogs.length}
         onOpenAuditLog={() => setAuditModalOpen(true)}
         onOpenPersonsDir={() => setPersonsModalOpen(true)}
@@ -807,12 +1060,13 @@ export default function App() {
         displayMode={displayMode}
         onDisplayModeChange={handleDisplayModeChange}
         hasUnsavedChanges={dirtyEntities.has(activeEntityId)}
+        isSaving={isSaving}
         onSaveTreeChanges={handleSaveTreeChanges}
         onAddPosition={handleOpenAddPosition}
         onExportJson={() => setJsonModalState({ open: true, mode: 'export' })}
         onImportJson={() => {
           if (!canEditActiveEntity()) {
-            showToast('صلاحيتك لا تسمح بالاستيراد لهذا الكيان.', 'error');
+            notifyEditBlocked();
             return;
           }
           setJsonModalState({ open: true, mode: 'import' });

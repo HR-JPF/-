@@ -1,0 +1,337 @@
+import {
+  AssignmentType,
+  AuditLogEntry,
+  CardOffset,
+  EmploymentStatus,
+  EntityDefinition,
+  EntityId,
+  PersonRecord,
+  PositionRecord,
+  SourceStatus,
+} from '../types/org';
+
+const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+const KNOWN_ENTITIES: ReadonlySet<string> = new Set(['TRM', 'WTH', 'GRS']);
+const VALID_EMPLOYMENT_STATUSES: ReadonlySet<string> = new Set([
+  'active',
+  'acting',
+  'vacant',
+  'unconfirmed',
+  'temporarily_suspended',
+]);
+const VALID_ASSIGNMENT_TYPES: ReadonlySet<string> = new Set([
+  'permanent',
+  'acting',
+  'delegated',
+  'temporary',
+]);
+const VALID_SOURCE_STATUSES: ReadonlySet<string> = new Set([
+  'confirmed',
+  'needs_confirmation',
+  'not_provided',
+]);
+
+export function clampOffset(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(-10000, Math.min(10000, Math.round(value)));
+}
+
+export function truncateString(value: string | null | undefined, maxLen: number): string {
+  if (!value) return '';
+  const trimmed = String(value).trim();
+  return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
+}
+
+export function isValidDocumentId(id: string, maxLen = 64): boolean {
+  return (
+    typeof id === 'string' &&
+    id.length >= 2 &&
+    id.length <= maxLen &&
+    SAFE_ID_REGEX.test(id)
+  );
+}
+
+export function sanitizeDocumentId(raw: string, prefix: string, maxLen = 64): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, maxLen);
+  if (cleaned.length >= 2 && SAFE_ID_REGEX.test(cleaned)) {
+    return cleaned;
+  }
+  const suffix = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${suffix}`.slice(0, maxLen);
+}
+
+export function serializeSummary(value: unknown, maxLen = 2000): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return truncateString(value, maxLen);
+  try {
+    const json = JSON.stringify(value);
+    return json.length > maxLen ? json.slice(0, maxLen) : json;
+  } catch {
+    return '';
+  }
+}
+
+export function parseSummary(raw: unknown): unknown {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export interface FirestoreEntityPayload {
+  id: EntityId;
+  name: string;
+  description: string;
+  collapsedIds: string[];
+  isPublic: true;
+  updatedAt: unknown;
+  updatedBy: string;
+}
+
+export function buildEntityPayload(
+  entity: EntityDefinition,
+  collapsedIds: string[],
+  uid: string,
+  timestampSentinel: unknown
+): FirestoreEntityPayload {
+  if (!KNOWN_ENTITIES.has(entity.id)) {
+    throw new Error(`Invalid entity ID: ${entity.id}`);
+  }
+  const cleanName = truncateString(entity.name, 120);
+  if (!cleanName) {
+    throw new Error('Entity name is required');
+  }
+  const boundedCollapsed = Array.from(
+    new Set(
+      (collapsedIds || [])
+        .filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)
+    )
+  ).slice(0, 100);
+
+  return {
+    id: entity.id,
+    name: cleanName,
+    description: truncateString(entity.description || '', 500),
+    collapsedIds: boundedCollapsed,
+    isPublic: true,
+    updatedAt: timestampSentinel,
+    updatedBy: truncateString(uid, 128),
+  };
+}
+
+export interface FirestorePositionPayload {
+  id: string;
+  entityId: EntityId;
+  personId: string;
+  employeeName: string;
+  jobTitle: string;
+  department: string;
+  parentPositionId: string;
+  employmentStatus: EmploymentStatus;
+  assignmentType: AssignmentType;
+  sourceStatus: SourceStatus;
+  notes: string;
+  archived: boolean;
+  offsetX: number;
+  offsetY: number;
+  isPublic: true;
+  updatedAt: unknown;
+  updatedBy: string;
+}
+
+export function buildPositionPayload(
+  pos: PositionRecord,
+  entityId: EntityId,
+  offset: CardOffset | undefined,
+  uid: string,
+  timestampSentinel: unknown
+): FirestorePositionPayload {
+  if (!KNOWN_ENTITIES.has(entityId)) {
+    throw new Error(`Invalid entity ID: ${entityId}`);
+  }
+  const cleanId = sanitizeDocumentId(pos.id, entityId, 64);
+  const cleanPersonId =
+    pos.personId && isValidDocumentId(pos.personId, 64) ? pos.personId : '';
+  const cleanParentId =
+    pos.parentPositionId && isValidDocumentId(pos.parentPositionId, 64)
+      ? pos.parentPositionId
+      : '';
+
+  const employmentStatus: EmploymentStatus = VALID_EMPLOYMENT_STATUSES.has(
+    pos.employmentStatus
+  )
+    ? pos.employmentStatus
+    : 'unconfirmed';
+
+  const assignmentType: AssignmentType = VALID_ASSIGNMENT_TYPES.has(pos.assignmentType)
+    ? pos.assignmentType
+    : 'permanent';
+
+  const sourceStatus: SourceStatus = VALID_SOURCE_STATUSES.has(pos.sourceStatus)
+    ? pos.sourceStatus
+    : 'needs_confirmation';
+
+  return {
+    id: cleanId,
+    entityId,
+    personId: cleanPersonId,
+    employeeName: truncateString(pos.employeeName || '', 120),
+    jobTitle: truncateString(pos.jobTitle || 'منصب وظيفي', 160) || 'منصب وظيفي',
+    department: truncateString(pos.department || 'الإدارة العامة', 120) || 'الإدارة العامة',
+    parentPositionId: cleanParentId,
+    employmentStatus,
+    assignmentType,
+    sourceStatus,
+    notes: truncateString(pos.notes || '', 600),
+    archived: Boolean(pos.archived),
+    offsetX: clampOffset(offset?.x),
+    offsetY: clampOffset(offset?.y),
+    isPublic: true,
+    updatedAt: timestampSentinel,
+    updatedBy: truncateString(uid, 128),
+  };
+}
+
+export interface FirestorePersonPayload {
+  id: string;
+  fullName: string;
+  isPublic: true;
+  createdAt: unknown;
+  createdBy: string;
+}
+
+export function buildPersonPayload(
+  person: PersonRecord,
+  uid: string,
+  timestampSentinel: unknown
+): FirestorePersonPayload {
+  const cleanId = sanitizeDocumentId(person.id, 'PER', 64);
+  const cleanName = truncateString(person.fullName, 120);
+  if (!cleanName) {
+    throw new Error('Person fullName is required');
+  }
+  return {
+    id: cleanId,
+    fullName: cleanName,
+    isPublic: true,
+    createdAt: timestampSentinel,
+    createdBy: truncateString(uid, 128),
+  };
+}
+
+export interface FirestoreAuditLogPayload {
+  id: string;
+  timestamp: string;
+  createdAt: unknown;
+  user: string;
+  actorUid: string;
+  entityId: EntityId | 'ALL';
+  operation: string;
+  targetId: string;
+  reason: string;
+  beforeSummary: string;
+  afterSummary: string;
+  isPublic: true;
+}
+
+export function buildAuditLogPayload(
+  entry: AuditLogEntry,
+  uid: string,
+  timestampSentinel: unknown
+): FirestoreAuditLogPayload {
+  const cleanId = sanitizeDocumentId(entry.id, 'AUD', 64);
+  const entityId: EntityId | 'ALL' =
+    entry.entityId === 'ALL' || KNOWN_ENTITIES.has(entry.entityId)
+      ? entry.entityId
+      : 'TRM';
+
+  return {
+    id: cleanId,
+    timestamp: truncateString(entry.timestamp || new Date().toISOString().slice(0, 16).replace('T', ' '), 40) || '2026-01-01 00:00',
+    createdAt: timestampSentinel,
+    user: truncateString(entry.user || 'مدير النظام', 120) || 'مدير النظام',
+    actorUid: truncateString(uid, 128),
+    entityId,
+    operation: truncateString(entry.operation || 'تحديث الهيكل', 160) || 'تحديث الهيكل',
+    targetId: truncateString(entry.targetId || entityId, 128) || entityId,
+    reason: truncateString(entry.reason || 'إجراء إداري', 300) || 'إجراء إداري',
+    beforeSummary: serializeSummary(entry.before, 2000),
+    afterSummary: serializeSummary(entry.after, 2000),
+    isPublic: true,
+  };
+}
+
+export function hydratePositionFromFirestore(
+  data: Record<string, unknown>,
+  fallbackEntityId: EntityId
+): { position: PositionRecord; offset: CardOffset | null } {
+  const entityId = (
+    typeof data.entityId === 'string' && KNOWN_ENTITIES.has(data.entityId)
+      ? data.entityId
+      : fallbackEntityId
+  ) as EntityId;
+
+  const offsetX = typeof data.offsetX === 'number' && Number.isFinite(data.offsetX) ? data.offsetX : 0;
+  const offsetY = typeof data.offsetY === 'number' && Number.isFinite(data.offsetY) ? data.offsetY : 0;
+  const hasOffset = offsetX !== 0 || offsetY !== 0;
+
+  const position: PositionRecord = {
+    id: String(data.id || ''),
+    entityId,
+    personId: typeof data.personId === 'string' && data.personId.trim() ? data.personId : null,
+    employeeName:
+      typeof data.employeeName === 'string' && data.employeeName.trim()
+        ? data.employeeName
+        : null,
+    jobTitle: String(data.jobTitle || ''),
+    department: String(data.department || ''),
+    parentPositionId:
+      typeof data.parentPositionId === 'string' && data.parentPositionId.trim()
+        ? data.parentPositionId
+        : null,
+    employmentStatus: (VALID_EMPLOYMENT_STATUSES.has(String(data.employmentStatus))
+      ? data.employmentStatus
+      : 'unconfirmed') as EmploymentStatus,
+    assignmentType: (VALID_ASSIGNMENT_TYPES.has(String(data.assignmentType))
+      ? data.assignmentType
+      : 'permanent') as AssignmentType,
+    sourceStatus: (VALID_SOURCE_STATUSES.has(String(data.sourceStatus))
+      ? data.sourceStatus
+      : 'needs_confirmation') as SourceStatus,
+    notes: typeof data.notes === 'string' ? data.notes : '',
+    archived: Boolean(data.archived),
+  };
+
+  return {
+    position,
+    offset: hasOffset ? { x: offsetX, y: offsetY } : null,
+  };
+}
+
+export function hydrateAuditLogFromFirestore(
+  data: Record<string, unknown>
+): AuditLogEntry {
+  const entityId = (
+    data.entityId === 'ALL' || (typeof data.entityId === 'string' && KNOWN_ENTITIES.has(data.entityId))
+      ? data.entityId
+      : 'ALL'
+  ) as EntityId | 'ALL';
+
+  return {
+    id: String(data.id || ''),
+    timestamp: String(data.timestamp || ''),
+    user: String(data.user || ''),
+    entityId,
+    operation: String(data.operation || ''),
+    targetId: String(data.targetId || ''),
+    reason: String(data.reason || ''),
+    before: parseSummary(data.beforeSummary),
+    after: parseSummary(data.afterSummary),
+  };
+}

@@ -1,0 +1,339 @@
+{
+  "entities": {
+    "OrgEntity": {
+      "title": "Organizational Entity",
+      "description": "An independent institutional entity (e.g., TRM, WTH, GRS) with its display metadata and collapsed tree branches.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable entity code identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the company or organization."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional institutional description."
+        },
+        "collapsedIds": {
+          "type": "array",
+          "description": "Bounded list of collapsed position IDs for this entity's chart."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for institutional org chart viewing."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last modification."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the authenticated editor who last saved this entity."
+        }
+      },
+      "required": ["id", "name", "description", "collapsedIds", "isPublic", "updatedAt", "updatedBy"]
+    },
+    "Position": {
+      "title": "Organizational Position",
+      "description": "A position node in an entity's top-to-bottom organizational hierarchy.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable position identifier."
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent entity identifier."
+        },
+        "personId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Referenced independent person ID or empty string when vacant."
+        },
+        "employeeName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Cached display name of the occupant or empty string."
+        },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Official job title."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Department or unit name."
+        },
+        "parentPositionId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Parent position ID or empty string for top-level leadership."
+        },
+        "employmentStatus": {
+          "type": "string",
+          "enum": ["active", "acting", "vacant", "unconfirmed", "temporarily_suspended"],
+          "description": "Current occupancy status."
+        },
+        "assignmentType": {
+          "type": "string",
+          "enum": ["permanent", "acting", "delegated", "temporary"],
+          "description": "Nature of assignment."
+        },
+        "sourceStatus": {
+          "type": "string",
+          "enum": ["confirmed", "needs_confirmation", "not_provided"],
+          "description": "Data verification status."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Governance or reporting notes."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Soft-archive flag."
+        },
+        "offsetX": {
+          "type": "number",
+          "description": "Custom horizontal layout offset on the chart canvas."
+        },
+        "offsetY": {
+          "type": "number",
+          "description": "Custom vertical layout offset on the chart canvas."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for institutional org chart viewing."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the editor who last updated this position."
+        }
+      },
+      "required": [
+        "id",
+        "entityId",
+        "personId",
+        "employeeName",
+        "jobTitle",
+        "department",
+        "parentPositionId",
+        "employmentStatus",
+        "assignmentType",
+        "sourceStatus",
+        "notes",
+        "archived",
+        "offsetX",
+        "offsetY",
+        "isPublic",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Person": {
+      "title": "Independent Person Record",
+      "description": "An independent employee profile shared across entities without duplicating identity records.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique person ID."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Employee full name."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for org directory."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the editor who created the record."
+        }
+      },
+      "required": ["id", "fullName", "isPublic", "createdAt", "createdBy"]
+    },
+    "AuditLog": {
+      "title": "Immutable Audit Log Entry",
+      "description": "Append-only governance audit entry documenting every organizational change.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Audit log entry ID."
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display timestamp string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp for ordering."
+        },
+        "user": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display role or name of the actor."
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated UID of the actor."
+        },
+        "entityId": {
+          "type": "string",
+          "enum": ["TRM", "WTH", "GRS", "ALL"],
+          "description": "Target entity scope."
+        },
+        "operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Description of the governance operation."
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Target record identifier."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Administrative decision or justification."
+        },
+        "beforeSummary": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Serialized summary of prior state."
+        },
+        "afterSummary": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Serialized summary of new state."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag for transparency."
+        }
+      },
+      "required": [
+        "id",
+        "timestamp",
+        "createdAt",
+        "user",
+        "actorUid",
+        "entityId",
+        "operation",
+        "targetId",
+        "reason",
+        "beforeSummary",
+        "afterSummary",
+        "isPublic"
+      ]
+    },
+    "AdminRole": {
+      "title": "Authorized Editor Role",
+      "description": "RBAC registry granting organizational editing privileges to specific UIDs.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN_ALL", "HR_TRM", "HR_WTH"],
+          "description": "Assigned institutional editing scope."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the authorized editor."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when role was granted."
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the bootstrap admin who granted the role."
+        }
+      },
+      "required": ["role", "displayName", "createdAt", "grantedBy"]
+    }
+  },
+  "firestore": {
+    "/entities/{entityId}": {
+      "schema": { "$ref": "#/entities/OrgEntity" },
+      "description": "Independent institutional entities and their tree collapse metadata."
+    },
+    "/entities/{entityId}/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/Position" },
+      "description": "Organizational positions belonging to each entity."
+    },
+    "/persons/{personId}": {
+      "schema": { "$ref": "#/entities/Person" },
+      "description": "Independent person directory shared across entities."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only institutional audit trail."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "RBAC table mapping authenticated UIDs to entity editing scopes."
+    }
+  }
+}

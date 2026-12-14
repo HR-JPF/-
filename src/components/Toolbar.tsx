@@ -12,6 +12,7 @@ interface ToolbarProps {
   displayMode: DisplayMode;
   onDisplayModeChange: (mode: DisplayMode) => void;
   hasUnsavedChanges: boolean;
+  isSaving?: boolean;
   onSaveTreeChanges: () => void;
   onAddPosition: () => void;
   onExportJson: () => void;
@@ -30,6 +31,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   displayMode,
   onDisplayModeChange,
   hasUnsavedChanges,
+  isSaving = false,
   onSaveTreeChanges,
   onAddPosition,
   onExportJson,
@@ -134,17 +136,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <button
             id="btn-save-tree"
             type="button"
+            disabled={isSaving}
             onClick={onSaveTreeChanges}
             className={
               hasUnsavedChanges
-                ? 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-secondary text-on-secondary hover:bg-primary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 shadow-sm'
-                : 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] border border-secondary bg-surface-container-lowest text-secondary hover:bg-secondary-container transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
+                ? 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-secondary text-on-secondary hover:bg-primary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 shadow-sm disabled:opacity-60'
+                : 'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] border border-secondary bg-surface-container-lowest text-secondary hover:bg-secondary-container transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60'
             }
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-              save
+              {isSaving ? 'sync' : 'cloud_upload'}
             </span>
-            <span className="font-label text-label-lg">حفظ تعديلات الشجرة</span>
+            <span className="font-label text-label-lg">
+              {isSaving ? 'جاري الحفظ...' : 'حفظ تعديلات الشجرة'}
+            </span>
           </button>
 
           {/* Add Position */}
