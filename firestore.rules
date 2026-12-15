@@ -77,6 +77,17 @@ service cloud.firestore {
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
     }
 
+    function isValidAffiliation(data, affiliationId) {
+      return data.keys().hasAll(['id', 'name', 'sortOrder', 'isPublic', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['id', 'name', 'sortOrder', 'isPublic', 'createdAt', 'createdBy'])
+        && data.id is string && data.id == affiliationId && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt == request.time
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
     function isValidPosition(data, entityId, positionId) {
       return data.keys().hasAll([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
@@ -86,7 +97,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
-          'mainDepartment', 'subDepartment',
+          'mainDepartment', 'subDepartment', 'employmentAffiliation',
           'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus',
           'notes', 'archived', 'offsetX', 'offsetY', 'isPublic', 'updatedAt', 'updatedBy'
         ])
@@ -99,6 +110,7 @@ service cloud.firestore {
         && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
         && data.mainDepartment is string && data.mainDepartment.size() <= 120
         && data.subDepartment is string && data.subDepartment.size() <= 120
+        && (!('employmentAffiliation' in data) || (data.employmentAffiliation is string && data.employmentAffiliation.size() <= 80))
         && data.parentPositionId is string && data.parentPositionId.size() <= 64 && (data.parentPositionId == '' || isValidId(data.parentPositionId))
         && data.employmentStatus is string && data.employmentStatus in ['active', 'acting', 'vacant', 'unconfirmed', 'temporarily_suspended']
         && data.assignmentType is string && data.assignmentType in ['permanent', 'acting', 'delegated', 'temporary']
@@ -203,6 +215,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/entities/$(entityId))
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'personId', 'employeeName', 'jobTitle', 'department', 'mainDepartment', 'subDepartment',
+            'employmentAffiliation',
             'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
             'offsetX', 'offsetY', 'updatedAt', 'updatedBy'
           ]);
@@ -227,6 +240,22 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'createdAt', 'createdBy']);
 
       allow delete: if isValidId(titleId);
+    }
+
+    // Collection 2C: Standardized Employment Affiliations / Programs Catalog
+    match /affiliations/{affiliationId} {
+      allow get: if isValidId(affiliationId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isValidId(affiliationId)
+        && isValidAffiliation(incoming(), affiliationId);
+
+      allow update: if isValidId(affiliationId)
+        && isValidAffiliation(incoming(), affiliationId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'sortOrder', 'createdAt', 'createdBy']);
+
+      allow delete: if isValidId(affiliationId);
     }
 
     // Collection 3: Independent Persons Registry (Append-Only)

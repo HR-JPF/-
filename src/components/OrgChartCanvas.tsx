@@ -23,6 +23,8 @@ interface OrgChartCanvasProps {
   getPersonName: (personId: string | null) => string | null;
   getPersonPositions: (personId: string) => PositionRecord[];
   resetSignal: number;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
 }
 
 interface EdgePair {
@@ -56,6 +58,8 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   getPersonName,
   getPersonPositions,
   resetSignal,
+  hasActiveFilters = false,
+  onClearFilters,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -432,9 +436,21 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
         </h3>
 
         {/* Job Title */}
-        <p className="font-body text-body-sm text-on-surface-variant mb-gutter-sm">
+        <p className="font-body text-body-sm text-on-surface-variant mb-1">
           {pos.jobTitle}
         </p>
+
+        {/* Quiet Employment Affiliation Metadata (zero-pill discipline) */}
+        {pos.employmentAffiliation ? (
+          <p className="font-label text-label-sm text-secondary mb-gutter-sm flex items-center gap-1">
+            <span className="material-symbols-outlined text-body-sm shrink-0" aria-hidden="true">
+              badge
+            </span>
+            <span className="truncate">{pos.employmentAffiliation}</span>
+          </p>
+        ) : (
+          <div className="mb-gutter-xs" />
+        )}
 
         {/* Footer: Department + ID */}
         {(() => {
@@ -596,8 +612,22 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
             className="relative z-10 flex flex-col gap-12 items-center"
           >
             {filteredPositions.length === 0 ? (
-              <div className="p-8 bg-surface-container-lowest border border-border-subtle rounded-xl text-on-surface-variant font-body text-body-md">
-                لا توجد مناصب مطابقة لمعايير البحث أو التصفية الحالية.
+              <div className="p-8 bg-surface-container-lowest border border-border-subtle rounded-xl text-center space-y-3">
+                <p className="text-on-surface-variant font-body text-body-md">
+                  لا توجد مناصب مطابقة لمعايير البحث أو التصفية الحالية.
+                </p>
+                {hasActiveFilters && onClearFilters && (
+                  <button
+                    type="button"
+                    onClick={onClearFilters}
+                    className="inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded-[8px] bg-primary text-on-primary hover:bg-secondary font-label text-label-sm transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      filter_alt_off
+                    </span>
+                    <span>عرض جميع المناصب</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex flex-row items-start justify-center gap-10">

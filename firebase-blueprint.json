@@ -154,6 +154,46 @@
       },
       "required": ["id", "title", "isPublic", "createdAt", "createdBy"]
     },
+    "Affiliation": {
+      "title": "Employment Affiliation or Program",
+      "description": "Standardized employment affiliation or program catalog item (e.g., الجمعية، وثر، غراس، تمهير، تضافر، تدريب تعاوني).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique affiliation identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the employment affiliation or program."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display ordering index."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Public visibility flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Actor identifier."
+        }
+      },
+      "required": ["id", "name", "sortOrder", "isPublic", "createdAt", "createdBy"]
+    },
     "Position": {
       "title": "Organizational Position",
       "description": "A position node in an entity's top-to-bottom organizational hierarchy.",
@@ -204,6 +244,11 @@
           "type": "string",
           "maxLength": 120,
           "description": "Assigned sub-department/section name or empty string."
+        },
+        "employmentAffiliation": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Assigned employment affiliation or program (e.g., الجمعية، وثر، غراس، تمهير، تضافر، تدريب تعاوني) or empty string."
         },
         "parentPositionId": {
           "type": "string",
@@ -421,6 +466,10 @@
     "/jobTitles/{titleId}": {
       "schema": { "$ref": "#/entities/JobTitle" },
       "description": "Shared standardized job titles catalog."
+    },
+    "/affiliations/{affiliationId}": {
+      "schema": { "$ref": "#/entities/Affiliation" },
+      "description": "Shared employment affiliations and programs catalog."
     },
     "/persons/{personId}": {
       "schema": { "$ref": "#/entities/Person" },

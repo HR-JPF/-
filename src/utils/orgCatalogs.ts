@@ -1,15 +1,125 @@
 import {
+  AffiliationFilter,
+  AffiliationRecord,
   DepartmentRecord,
   EntityId,
   JobTitleRecord,
   PositionRecord,
 } from '../types/org';
 
+export const UNASSIGNED_AFFILIATION = '__UNASSIGNED__';
+
+export const DEFAULT_AFFILIATION_NAMES = [
+  'الجمعية',
+  'وثر',
+  'غراس',
+  'تمهير',
+  'تضافر',
+  'تدريب تعاوني',
+] as const;
+
 export interface ReportingOption {
   positionId: string;
   label: string;
   departmentName: string;
   level: 'executive' | 'main' | 'sub' | 'custom';
+}
+
+export interface AffiliationStatItem {
+  key: string;
+  label: string;
+  count: number;
+  isUnassigned?: boolean;
+}
+
+export interface AffiliationBreakdown {
+  totalScoped: number;
+  assignedCount: number;
+  unassignedCount: number;
+  items: AffiliationStatItem[];
+}
+
+export function createDefaultAffiliations(): AffiliationRecord[] {
+  return DEFAULT_AFFILIATION_NAMES.map((name, index) => ({
+    id: `AFF-${String(index + 1).padStart(3, '0')}`,
+    name,
+    sortOrder: index,
+  }));
+}
+
+export function matchesAffiliationFilter(
+  pos: Pick<PositionRecord, 'employmentAffiliation'>,
+  filter: AffiliationFilter
+): boolean {
+  if (!filter || filter === 'ALL') return true;
+  const assigned = (pos.employmentAffiliation || '').trim();
+  if (filter === UNASSIGNED_AFFILIATION) {
+    return assigned.length === 0;
+  }
+  return assigned === filter;
+}
+
+export function computeAffiliationBreakdown(
+  positions: Pick<PositionRecord, 'archived' | 'employmentAffiliation'>[],
+  affiliations: AffiliationRecord[]
+): AffiliationBreakdown {
+  const activePositions = positions.filter((p) => !p.archived);
+  const counts = new Map<string, number>();
+  let unassignedCount = 0;
+
+  activePositions.forEach((pos) => {
+    const clean = (pos.employmentAffiliation || '').trim();
+    if (!clean) {
+      unassignedCount += 1;
+      return;
+    }
+    counts.set(clean, (counts.get(clean) || 0) + 1);
+  });
+
+  const sortedCatalog = [...affiliations].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar')
+  );
+  const catalogNames = new Set<string>();
+  const items: AffiliationStatItem[] = [];
+
+  sortedCatalog.forEach((aff) => {
+    const clean = aff.name.trim();
+    if (!clean || catalogNames.has(clean)) return;
+    catalogNames.add(clean);
+    items.push({
+      key: clean,
+      label: clean,
+      count: counts.get(clean) || 0,
+    });
+  });
+
+  // Preserve any custom affiliation values present on positions but removed from catalog
+  Array.from(counts.keys())
+    .filter((name) => !catalogNames.has(name))
+    .sort((a, b) => a.localeCompare(b, 'ar'))
+    .forEach((extraName) => {
+      items.push({
+        key: extraName,
+        label: extraName,
+        count: counts.get(extraName) || 0,
+      });
+    });
+
+  if (unassignedCount > 0) {
+    items.push({
+      key: UNASSIGNED_AFFILIATION,
+      label: 'غير محدد',
+      count: unassignedCount,
+      isUnassigned: true,
+    });
+  }
+
+  return {
+    totalScoped: activePositions.length,
+    assignedCount: activePositions.length - unassignedCount,
+    unassignedCount,
+    items,
+  };
 }
 
 export function createDefaultDepartmentsByEntity(): Record<EntityId, DepartmentRecord[]> {
@@ -402,6 +512,7 @@ export interface PositionDraft {
   personId: string | null;
   employmentStatus: PositionRecord['employmentStatus'];
   assignmentType: PositionRecord['assignmentType'];
+  employmentAffiliation: string;
   notes: string;
 }
 
@@ -424,6 +535,7 @@ export function buildClonedPositionDraft(
     personId: null,
     employmentStatus: 'vacant',
     assignmentType: source.assignmentType || 'permanent',
+    employmentAffiliation: (source.employmentAffiliation || '').trim(),
     notes: source.notes || '',
   };
 }

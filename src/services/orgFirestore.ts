@@ -18,6 +18,7 @@ import {
   OperationType,
 } from '../firebase';
 import {
+  AffiliationRecord,
   AuditLogEntry,
   CardOffset,
   DepartmentRecord,
@@ -29,12 +30,14 @@ import {
   RoleScope,
 } from '../types/org';
 import {
+  buildAffiliationPayload,
   buildAuditLogPayload,
   buildDepartmentPayload,
   buildEntityPayload,
   buildJobTitlePayload,
   buildPersonPayload,
   buildPositionPayload,
+  hydrateAffiliationFromFirestore,
   hydrateAuditLogFromFirestore,
   hydrateDepartmentFromFirestore,
   hydrateJobTitleFromFirestore,
@@ -69,6 +72,11 @@ export interface CloudJobTitlesSnapshot {
   jobTitleIds: Set<string>;
 }
 
+export interface CloudAffiliationsSnapshot {
+  affiliations: AffiliationRecord[];
+  affiliationIds: Set<string>;
+}
+
 export interface CloudPersonsSnapshot {
   persons: PersonRecord[];
   personIds: Set<string>;
@@ -83,6 +91,7 @@ export interface OrgCloudSubscriptionHandlers {
   onEntityDepartments: (snap: CloudDepartmentsSnapshot) => void;
   onEntityPositions: (snap: CloudPositionsSnapshot) => void;
   onJobTitles: (snap: CloudJobTitlesSnapshot) => void;
+  onAffiliations: (snap: CloudAffiliationsSnapshot) => void;
   onPersons: (snap: CloudPersonsSnapshot) => void;
   onAuditLogs: (snap: CloudAuditSnapshot) => void;
   onError?: (error: Error) => void;
@@ -298,6 +307,36 @@ export function subscribeOrgCloudData(
     )
   );
 
+  // 2C. Standardized Employment Affiliations / Programs catalog
+  const affiliationsQuery = query(
+    collection(db, 'affiliations'),
+    where('isPublic', '==', true),
+    limit(100)
+  );
+  unsubscribers.push(
+    onSnapshot(
+      affiliationsQuery,
+      (snapshot) => {
+        const affiliations: AffiliationRecord[] = [];
+        const affiliationIds = new Set<string>();
+        snapshot.forEach((docSnap) => {
+          const aff = hydrateAffiliationFromFirestore(
+            docSnap.data() as Record<string, unknown>,
+            docSnap.id
+          );
+          if (!aff) return;
+          affiliations.push(aff);
+          affiliationIds.add(aff.id);
+        });
+        affiliations.sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar')
+        );
+        handlers.onAffiliations({ affiliations, affiliationIds });
+      },
+      (err) => forwardError(err, 'affiliations')
+    )
+  );
+
   // 3. Independent Persons registry
   const personsQuery = query(
     collection(db, 'persons'),
@@ -362,12 +401,14 @@ export async function saveEntityTreeToCloud(params: {
   positions: PositionRecord[];
   departments: DepartmentRecord[];
   jobTitles: JobTitleRecord[];
+  affiliations: AffiliationRecord[];
   offsets: Record<string, CardOffset>;
   collapsedIds: string[];
   persons: PersonRecord[];
   existingCloudPositionIds: Set<string>;
   existingCloudDepartmentIds: Set<string>;
   existingCloudJobTitleIds: Set<string>;
+  existingCloudAffiliationIds: Set<string>;
   existingCloudPersonIds: Set<string>;
   auditEntry: AuditLogEntry;
   uid: string;
@@ -377,12 +418,14 @@ export async function saveEntityTreeToCloud(params: {
     positions,
     departments,
     jobTitles,
+    affiliations,
     offsets,
     collapsedIds,
     persons,
     existingCloudPositionIds,
     existingCloudDepartmentIds,
     existingCloudJobTitleIds,
+    existingCloudAffiliationIds,
     existingCloudPersonIds,
     auditEntry,
     uid,
@@ -440,6 +483,14 @@ export async function saveEntityTreeToCloud(params: {
       if (!existingCloudJobTitleIds.has(jt.id)) {
         const jtPayload = buildJobTitlePayload(jt, uid, ts);
         batch.set(doc(db, 'jobTitles', jtPayload.id), jtPayload);
+      }
+    });
+
+    // 3C. Upsert any new affiliations not yet stored in cloud
+    affiliations.forEach((aff) => {
+      if (!existingCloudAffiliationIds.has(aff.id)) {
+        const affPayload = buildAffiliationPayload(aff, uid, ts);
+        batch.set(doc(db, 'affiliations', affPayload.id), affPayload);
       }
     });
 
@@ -590,6 +641,61 @@ export async function deleteJobTitleFromCloud(params: {
   try {
     if (existsInCloud && isValidDocumentId(jobTitleId, 64)) {
       await deleteDoc(doc(db, 'jobTitles', jobTitleId));
+    }
+    const batch = writeBatch(db);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveAffiliationToCloud(params: {
+  affiliation: AffiliationRecord;
+  allAffiliations?: AffiliationRecord[];
+  existingCloudAffiliationIds?: Set<string>;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { affiliation, allAffiliations, existingCloudAffiliationIds, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `affiliations/${affiliation.id}`;
+  try {
+    const batch = writeBatch(db);
+    if (
+      allAffiliations &&
+      existingCloudAffiliationIds &&
+      existingCloudAffiliationIds.size === 0
+    ) {
+      allAffiliations.forEach((aff) => {
+        if (aff.id === affiliation.id) return;
+        const seedPayload = buildAffiliationPayload(aff, uid, ts);
+        batch.set(doc(db, 'affiliations', seedPayload.id), seedPayload);
+      });
+    }
+    const payload = buildAffiliationPayload(affiliation, uid, ts);
+    batch.set(doc(db, 'affiliations', payload.id), payload);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAffiliationFromCloud(params: {
+  affiliationId: string;
+  existsInCloud: boolean;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { affiliationId, existsInCloud, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `affiliations/${affiliationId}`;
+  try {
+    if (existsInCloud && isValidDocumentId(affiliationId, 64)) {
+      await deleteDoc(doc(db, 'affiliations', affiliationId));
     }
     const batch = writeBatch(db);
     const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);

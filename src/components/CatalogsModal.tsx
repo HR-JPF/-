@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AffiliationRecord,
   DepartmentRecord,
   EntityDefinition,
   JobTitleRecord,
@@ -11,6 +12,7 @@ interface CatalogsModalProps {
   activeEntity: EntityDefinition;
   departments: DepartmentRecord[];
   jobTitles: JobTitleRecord[];
+  affiliations: AffiliationRecord[];
   positions: PositionRecord[];
   onAddDepartment: (input: {
     name: string;
@@ -22,22 +24,27 @@ interface CatalogsModalProps {
   onDeleteDepartment: (deptId: string) => Promise<void>;
   onAddJobTitle: (title: string) => Promise<JobTitleRecord | null>;
   onDeleteJobTitle: (titleId: string) => Promise<void>;
+  onAddAffiliation: (name: string) => Promise<AffiliationRecord | null>;
+  onDeleteAffiliation: (affiliationId: string) => Promise<void>;
   onClose: () => void;
 }
 
-type CatalogTab = 'main-depts' | 'sub-depts' | 'job-titles';
+type CatalogTab = 'main-depts' | 'sub-depts' | 'job-titles' | 'affiliations';
 
 export const CatalogsModal: React.FC<CatalogsModalProps> = ({
   open,
   activeEntity,
   departments,
   jobTitles,
+  affiliations,
   positions,
   onAddDepartment,
   onUpdateDepartment,
   onDeleteDepartment,
   onAddJobTitle,
   onDeleteJobTitle,
+  onAddAffiliation,
+  onDeleteAffiliation,
   onClose,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -54,6 +61,8 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
 
   // Add job title state
   const [newTitle, setNewTitle] = useState('');
+  // Add affiliation state
+  const [newAffiliation, setNewAffiliation] = useState('');
   const [busy, setBusy] = useState(false);
 
   const mainDepartments = useMemo(
@@ -147,6 +156,20 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
     }
   };
 
+  const handleCreateAffiliation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAffiliation.trim() || busy) return;
+    setBusy(true);
+    try {
+      const created = await onAddAffiliation(newAffiliation.trim());
+      if (created) {
+        setNewAffiliation('');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const getMainDeptName = (parentId: string | null) => {
     if (!parentId) return '—';
     return mainDepartments.find((d) => d.id === parentId)?.name || '—';
@@ -223,6 +246,19 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
             }
           >
             المسميات الوظيفية ({jobTitles.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'affiliations'}
+            onClick={() => setActiveTab('affiliations')}
+            className={
+              activeTab === 'affiliations'
+                ? 'px-gutter-md py-gutter-sm rounded-t-[8px] bg-surface-container-lowest border border-b-0 border-border-subtle text-primary font-label text-label-lg cursor-pointer'
+                : 'px-gutter-md py-gutter-sm rounded-t-[8px] text-on-surface-variant hover:text-primary font-label text-label-lg cursor-pointer'
+            }
+          >
+            جهات التوظيف والبرامج ({affiliations.length})
           </button>
         </div>
       </div>
@@ -545,6 +581,81 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
                     <tr>
                       <td colSpan={3} className="py-6 text-center text-on-surface-variant">
                         لا توجد مسميات وظيفية مسجلة حالياً.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {activeTab === 'affiliations' && (
+          <>
+            <form onSubmit={handleCreateAffiliation} className="flex gap-gutter-sm">
+              <label htmlFor="new-affiliation-input" className="sr-only">
+                إضافة جهة توظيف أو برنامج جديد
+              </label>
+              <input
+                id="new-affiliation-input"
+                type="text"
+                value={newAffiliation}
+                onChange={(e) => setNewAffiliation(e.target.value)}
+                placeholder="أدخل اسم جهة التوظيف أو البرنامج (مثال: برنامج توطين)..."
+                className="flex-1 rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm px-3 py-2"
+              />
+              <button
+                type="submit"
+                disabled={busy || !newAffiliation.trim()}
+                className="px-gutter-lg py-2 rounded-[8px] bg-primary text-on-primary hover:bg-secondary font-label text-label-lg cursor-pointer disabled:opacity-50"
+              >
+                إضافة جهة
+              </button>
+            </form>
+
+            <div className="border border-border-subtle rounded-lg overflow-hidden">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="bg-surface-container-low border-b border-border-subtle text-on-surface-variant">
+                    <th className="py-2.5 px-3 font-label text-label-sm">الرمز</th>
+                    <th className="py-2.5 px-3 font-label text-label-sm">جهة التوظيف / البرنامج</th>
+                    <th className="py-2.5 px-3 font-label text-label-sm">المناصب في {activeEntity.name}</th>
+                    <th className="py-2.5 px-3 font-label text-label-sm">حذف</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle font-body text-body-sm">
+                  {affiliations.map((aff) => {
+                    const countInEntity = activePositions.filter(
+                      (p) => (p.employmentAffiliation || '').trim() === aff.name
+                    ).length;
+                    return (
+                      <tr key={aff.id} className="hover:bg-surface-container-low/60">
+                        <td className="py-2 px-3 font-mono text-mono-sm text-on-surface-variant">
+                          {aff.id}
+                        </td>
+                        <td className="py-2 px-3 font-title text-title-md text-on-surface">
+                          {aff.name}
+                        </td>
+                        <td className="py-2 px-3 tabular-nums text-secondary font-label text-label-sm">
+                          {countInEntity}
+                        </td>
+                        <td className="py-2 px-3">
+                          <button
+                            type="button"
+                            aria-label={`حذف جهة التوظيف ${aff.name}`}
+                            onClick={() => onDeleteAffiliation(aff.id)}
+                            className="px-2 py-1 rounded-[6px] border border-error/30 bg-vacant-surface text-on-vacant-surface font-label text-label-sm cursor-pointer hover:opacity-90"
+                          >
+                            حذف
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {affiliations.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-on-surface-variant">
+                        لا توجد جهات توظيف مسجلة حالياً.
                       </td>
                     </tr>
                   )}

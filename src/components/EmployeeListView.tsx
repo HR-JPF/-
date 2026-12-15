@@ -10,6 +10,8 @@ interface EmployeeListViewProps {
   onEditPosition: (posId: string) => void;
   onClonePosition: (posId: string) => void;
   onRestorePosition: (posId: string) => void;
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
 }
 
 export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
@@ -20,6 +22,8 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
   onEditPosition,
   onClonePosition,
   onRestorePosition,
+  hasActiveFilters = false,
+  onClearFilters,
 }) => {
   const renderStatusBadge = (pos: PositionRecord) => {
     if (pos.archived) {
@@ -79,6 +83,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">شاغل المنصب</th>
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">المسمى الوظيفي</th>
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">الإدارة الرئيسية / الفرعية</th>
+                  <th className="py-gutter-md px-gutter-lg font-label text-label-sm">جهة التوظيف</th>
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">المرجعية الإدارية</th>
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">الحالة</th>
                   <th className="py-gutter-md px-gutter-lg font-label text-label-sm">الإجراءات</th>
@@ -87,8 +92,19 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
               <tbody className="divide-y divide-border-subtle font-body text-body-sm">
                 {filteredPositions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-on-surface-variant">
-                      لا توجد سجلات مطابقة.
+                    <td colSpan={8} className="py-8 text-center text-on-surface-variant">
+                      <div className="flex flex-col items-center gap-2">
+                        <span>لا توجد سجلات مطابقة.</span>
+                        {hasActiveFilters && onClearFilters && (
+                          <button
+                            type="button"
+                            onClick={onClearFilters}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-[8px] bg-primary text-on-primary hover:bg-secondary font-label text-label-sm cursor-pointer"
+                          >
+                            عرض جميع السجلات
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -117,6 +133,15 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                             <div className="text-label-sm text-on-surface-variant">
                               {resolvedDept.subDepartment}
                             </div>
+                          )}
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg">
+                          {pos.employmentAffiliation ? (
+                            <span className="font-label text-label-sm text-secondary">
+                              {pos.employmentAffiliation}
+                            </span>
+                          ) : (
+                            <span className="text-label-sm text-on-surface-variant/70">غير محدد</span>
                           )}
                         </td>
                         <td className="py-gutter-md px-gutter-lg text-on-surface-variant">

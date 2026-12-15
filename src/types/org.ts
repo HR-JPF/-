@@ -17,6 +17,8 @@ export type DisplayMode = 'full-chart' | 'department-focus' | 'employee-list';
 
 export type StatusFilter = 'ACTIVE_ALL' | EmploymentStatus | 'ARCHIVED';
 
+export type AffiliationFilter = 'ALL' | '__UNASSIGNED__' | string;
+
 export interface EntityDefinition {
   id: EntityId;
   name: string;
@@ -38,6 +40,12 @@ export interface JobTitleRecord {
   title: string;
 }
 
+export interface AffiliationRecord {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
 export interface PersonRecord {
   id: string;
   fullName: string;
@@ -50,6 +58,7 @@ export interface RawPositionSeed {
   department: string;
   mainDepartment?: string;
   subDepartment?: string;
+  employmentAffiliation?: string;
   parentPositionId: string | null;
   employmentStatus: EmploymentStatus;
   assignmentType?: AssignmentType;
@@ -64,6 +73,7 @@ export interface PositionRecord extends RawPositionSeed {
   assignmentType: AssignmentType;
   mainDepartment?: string;
   subDepartment?: string;
+  employmentAffiliation?: string;
 }
 
 export interface AuditLogEntry {

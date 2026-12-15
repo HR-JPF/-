@@ -1,4 +1,5 @@
 import {
+  AffiliationRecord,
   AssignmentType,
   AuditLogEntry,
   CardOffset,
@@ -261,6 +262,47 @@ export function hydrateJobTitleFromFirestore(
   return { id, title };
 }
 
+export interface FirestoreAffiliationPayload {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isPublic: true;
+  createdAt: unknown;
+  createdBy: string;
+}
+
+export function buildAffiliationPayload(
+  affiliation: AffiliationRecord,
+  uid: string,
+  timestampSentinel: unknown
+): FirestoreAffiliationPayload {
+  const cleanId = sanitizeDocumentId(affiliation.id, 'AFF', 64);
+  const cleanName = truncateString(affiliation.name, 80);
+  if (!cleanName) {
+    throw new Error('Affiliation name is required');
+  }
+  return {
+    id: cleanId,
+    name: cleanName,
+    sortOrder: clampSortOrder(affiliation.sortOrder),
+    isPublic: true,
+    createdAt: timestampSentinel,
+    createdBy: truncateString(uid, 128) || 'ADMIN_ALL',
+  };
+}
+
+export function hydrateAffiliationFromFirestore(
+  data: Record<string, unknown>,
+  docId?: string
+): AffiliationRecord | null {
+  const id = typeof data.id === 'string' && data.id.trim() ? data.id.trim() : (docId || '').trim();
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  if (!id || !name) return null;
+  const sortOrder =
+    typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder) ? data.sortOrder : 0;
+  return { id, name, sortOrder };
+}
+
 export interface FirestorePositionPayload {
   id: string;
   entityId: EntityId;
@@ -270,6 +312,7 @@ export interface FirestorePositionPayload {
   department: string;
   mainDepartment: string;
   subDepartment: string;
+  employmentAffiliation: string;
   parentPositionId: string;
   employmentStatus: EmploymentStatus;
   assignmentType: AssignmentType;
@@ -330,6 +373,7 @@ export function buildPositionPayload(
     department: cleanDept,
     mainDepartment: cleanMain,
     subDepartment: cleanSub,
+    employmentAffiliation: truncateString(pos.employmentAffiliation || '', 80),
     parentPositionId: cleanParentId,
     employmentStatus,
     assignmentType,
@@ -437,6 +481,8 @@ export function hydratePositionFromFirestore(
     typeof data.mainDepartment === 'string' ? data.mainDepartment.trim() : '';
   const subDepartment =
     typeof data.subDepartment === 'string' ? data.subDepartment.trim() : '';
+  const employmentAffiliation =
+    typeof data.employmentAffiliation === 'string' ? data.employmentAffiliation.trim() : '';
 
   const position: PositionRecord = {
     id: String(data.id || ''),
@@ -451,6 +497,7 @@ export function hydratePositionFromFirestore(
     department: String(data.department || ''),
     mainDepartment: mainDepartment || undefined,
     subDepartment: subDepartment || undefined,
+    employmentAffiliation: employmentAffiliation || undefined,
     parentPositionId:
       typeof data.parentPositionId === 'string' && data.parentPositionId.trim()
         ? data.parentPositionId

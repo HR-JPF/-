@@ -1,4 +1,5 @@
 import {
+  AffiliationRecord,
   AuditLogEntry,
   DepartmentRecord,
   EntityDefinition,
@@ -10,6 +11,7 @@ import {
   RoleScope,
 } from '../types/org';
 import {
+  createDefaultAffiliations,
   createDefaultDepartmentsByEntity,
   createDefaultJobTitles,
   resolvePositionDepartments,
@@ -83,6 +85,7 @@ export function createInitialStoreState(): {
   entities: EntityDefinition[];
   departmentsByEntity: Record<EntityId, DepartmentRecord[]>;
   jobTitles: JobTitleRecord[];
+  affiliations: AffiliationRecord[];
   persons: PersonRecord[];
   positionsByEntity: Record<EntityId, PositionRecord[]>;
   cardOffsetsByEntity: Record<EntityId, Record<string, { x: number; y: number }>>;
@@ -127,6 +130,7 @@ export function createInitialStoreState(): {
   });
 
   const jobTitles = createDefaultJobTitles(positionsByEntity);
+  const affiliations = createDefaultAffiliations();
 
   const auditLogs: AuditLogEntry[] = [
     {
@@ -146,6 +150,7 @@ export function createInitialStoreState(): {
     entities: INITIAL_SPEC.entities.map((e) => ({ ...e })),
     departmentsByEntity,
     jobTitles,
+    affiliations,
     persons,
     positionsByEntity,
     cardOffsetsByEntity: { TRM: {}, WTH: {}, GRS: {} },

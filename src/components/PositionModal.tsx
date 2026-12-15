@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AffiliationRecord,
   AssignmentType,
   DepartmentRecord,
   EmploymentStatus,
@@ -25,6 +26,7 @@ interface PositionModalProps {
   allEntityPositions: PositionRecord[];
   entityDepartments: DepartmentRecord[];
   jobTitles: JobTitleRecord[];
+  affiliations: AffiliationRecord[];
   persons: PersonRecord[];
   onClose: () => void;
   onSubmit: (data: {
@@ -38,6 +40,7 @@ interface PositionModalProps {
     personId: string | null;
     employmentStatus: EmploymentStatus;
     assignmentType: AssignmentType;
+    employmentAffiliation: string;
     notes: string;
     reason: string;
   }) => void;
@@ -50,6 +53,7 @@ interface PositionModalProps {
     headPositionId: string | null;
   }) => Promise<DepartmentRecord | null>;
   onQuickAddJobTitle: (title: string) => Promise<JobTitleRecord | null>;
+  onQuickAddAffiliation: (name: string) => Promise<AffiliationRecord | null>;
   onDetachEmployee: (posId: string, reason: string) => void;
   onArchivePosition: (posId: string, reason: string) => void;
   onDeletePosition: (posId: string, reason: string) => void;
@@ -64,6 +68,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   allEntityPositions,
   entityDepartments,
   jobTitles,
+  affiliations,
   persons,
   onClose,
   onSubmit,
@@ -71,6 +76,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   onQuickAddPerson,
   onQuickAddDepartment,
   onQuickAddJobTitle,
+  onQuickAddAffiliation,
   onDetachEmployee,
   onArchivePosition,
   onDeletePosition,
@@ -86,6 +92,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   const [personId, setPersonId] = useState('');
   const [employmentStatus, setEmploymentStatus] = useState<EmploymentStatus>('vacant');
   const [assignmentType, setAssignmentType] = useState<AssignmentType>('permanent');
+  const [employmentAffiliation, setEmploymentAffiliation] = useState('');
   const [notes, setNotes] = useState('');
   const [reason, setReason] = useState('');
 
@@ -96,6 +103,8 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   const [newSubDeptName, setNewSubDeptName] = useState('');
   const [addingJobTitle, setAddingJobTitle] = useState(false);
   const [newJobTitleText, setNewJobTitleText] = useState('');
+  const [addingAffiliation, setAddingAffiliation] = useState(false);
+  const [newAffiliationName, setNewAffiliationName] = useState('');
   const [addingPerson, setAddingPerson] = useState(false);
   const [newPersonFullName, setNewPersonFullName] = useState('');
   const [quickAddBusy, setQuickAddBusy] = useState(false);
@@ -141,6 +150,8 @@ export const PositionModal: React.FC<PositionModalProps> = ({
     setNewSubDeptName('');
     setAddingJobTitle(false);
     setNewJobTitleText('');
+    setAddingAffiliation(false);
+    setNewAffiliationName('');
     setAddingPerson(false);
     setNewPersonFullName('');
 
@@ -153,6 +164,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setPersonId('');
       setEmploymentStatus('vacant');
       setAssignmentType(cloneDraft.assignmentType || 'permanent');
+      setEmploymentAffiliation(cloneDraft.employmentAffiliation || '');
       setNotes(cloneDraft.notes || '');
     } else if (mode === 'add') {
       const defaultMain = mainDepartments[0]?.name || '';
@@ -174,6 +186,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setPersonId('');
       setEmploymentStatus('vacant');
       setAssignmentType('permanent');
+      setEmploymentAffiliation('');
       setNotes('');
     } else if (editingPosition) {
       const resolved = resolvePositionDepartments(editingPosition, entityDepartments);
@@ -185,6 +198,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setPersonId(editingPosition.personId || '');
       setEmploymentStatus(editingPosition.employmentStatus);
       setAssignmentType(editingPosition.assignmentType || 'permanent');
+      setEmploymentAffiliation((editingPosition.employmentAffiliation || '').trim());
       setNotes(editingPosition.notes || '');
     }
     // Only re-initialize when opening or switching target position/clone draft
@@ -294,6 +308,22 @@ export const PositionModal: React.FC<PositionModalProps> = ({
     }
   };
 
+  const handleConfirmQuickAffiliation = async () => {
+    const clean = newAffiliationName.trim();
+    if (!clean || quickAddBusy) return;
+    setQuickAddBusy(true);
+    try {
+      const created = await onQuickAddAffiliation(clean);
+      if (created) {
+        setEmploymentAffiliation(created.name);
+        setAddingAffiliation(false);
+        setNewAffiliationName('');
+      }
+    } finally {
+      setQuickAddBusy(false);
+    }
+  };
+
   const handleConfirmQuickPerson = async () => {
     const clean = newPersonFullName.trim();
     if (!clean || quickAddBusy) return;
@@ -329,6 +359,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       personId: personId || null,
       employmentStatus,
       assignmentType,
+      employmentAffiliation: employmentAffiliation.trim(),
       notes: notes.trim(),
       reason: reason.trim() || 'تعديل إداري',
     });
@@ -340,6 +371,8 @@ export const PositionModal: React.FC<PositionModalProps> = ({
     !subDepartment || availableSubDepartments.some((d) => d.name === subDepartment);
   const hasCurrentTitleInList =
     !jobTitle || jobTitles.some((jt) => jt.title === jobTitle);
+  const hasCurrentAffiliationInList =
+    !employmentAffiliation || affiliations.some((a) => a.name === employmentAffiliation);
 
   return (
     <dialog
@@ -724,6 +757,67 @@ export const PositionModal: React.FC<PositionModalProps> = ({
               <option value="delegated">تفويض</option>
               <option value="temporary">مؤقت</option>
             </select>
+          </div>
+
+          {/* Employment Affiliation / Program Dropdown + Quick Add */}
+          <div className="md:col-span-2">
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="pos-affiliation" className="font-label text-label-sm text-on-surface">
+                جهة التوظيف / البرنامج
+              </label>
+              <button
+                type="button"
+                onClick={() => setAddingAffiliation((v) => !v)}
+                className="inline-flex items-center gap-0.5 font-label text-label-sm text-secondary hover:text-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  add
+                </span>
+                <span>جهة جديدة</span>
+              </button>
+            </div>
+            <select
+              id="pos-affiliation"
+              value={employmentAffiliation}
+              onChange={(e) => setEmploymentAffiliation(e.target.value)}
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="">— غير محدد —</option>
+              {!hasCurrentAffiliationInList && (
+                <option value={employmentAffiliation}>{employmentAffiliation}</option>
+              )}
+              {affiliations.map((aff) => (
+                <option key={aff.id} value={aff.name}>
+                  {aff.name}
+                </option>
+              ))}
+            </select>
+            {addingAffiliation && (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  id="quick-affiliation-input"
+                  type="text"
+                  value={newAffiliationName}
+                  onChange={(e) => setNewAffiliationName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleConfirmQuickAffiliation();
+                    }
+                  }}
+                  placeholder="مثال: برنامج دعم جديد..."
+                  className="flex-1 rounded-[8px] border border-secondary bg-surface-container-lowest font-body text-body-sm px-2.5 py-1.5"
+                />
+                <button
+                  type="button"
+                  disabled={quickAddBusy || !newAffiliationName.trim()}
+                  onClick={() => void handleConfirmQuickAffiliation()}
+                  className="px-2.5 py-1.5 rounded-[8px] bg-secondary text-on-secondary font-label text-label-sm cursor-pointer disabled:opacity-50"
+                >
+                  حفظ
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Notes */}

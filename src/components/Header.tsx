@@ -1,6 +1,13 @@
 import React from 'react';
 import { ROLE_SCOPE_OPTIONS } from '../data/initialSpec';
-import { EntityDefinition, EntityId, PositionRecord, RoleScope } from '../types/org';
+import {
+  AffiliationFilter,
+  EntityDefinition,
+  EntityId,
+  PositionRecord,
+  RoleScope,
+} from '../types/org';
+import { AffiliationBreakdown } from '../utils/orgCatalogs';
 
 interface HeaderProps {
   lastUpdated: string;
@@ -16,6 +23,10 @@ interface HeaderProps {
   onSelectEntity: (entityId: EntityId) => void;
   onEditActiveEntity: () => void;
   positionsByEntity: Record<EntityId, PositionRecord[]>;
+  affiliationBreakdown: AffiliationBreakdown;
+  affiliationScopeLabel: string | null;
+  affiliationFilter: AffiliationFilter;
+  onSelectAffiliationFilter: (nextFilter: AffiliationFilter) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -32,6 +43,10 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectEntity,
   onEditActiveEntity,
   positionsByEntity,
+  affiliationBreakdown,
+  affiliationScopeLabel,
+  affiliationFilter,
+  onSelectAffiliationFilter,
 }) => {
   const allEntityPositions = positionsByEntity[activeEntityId] || [];
   const allActive = allEntityPositions.filter((p) => !p.archived);
@@ -212,6 +227,89 @@ export const Header: React.FC<HeaderProps> = ({
             <span>
               مؤرشف: <strong className="text-on-surface-variant">{archivedCount}</strong>
             </span>
+          </div>
+        </div>
+
+        {/* Live Employment Affiliation Analytics Strip (integrated with Total Positions & click-to-filter) */}
+        <div
+          id="affiliation-analytics-bar"
+          className="border-t border-border-subtle/70 bg-surface-container-low/50"
+        >
+          <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant ml-1">
+                <span className="material-symbols-outlined text-body-md text-secondary" aria-hidden="true">
+                  analytics
+                </span>
+                <span>تحليل جهات التوظيف</span>
+                {affiliationScopeLabel ? (
+                  <span className="text-secondary tabular-nums">
+                    ({affiliationScopeLabel}: {affiliationBreakdown.totalScoped})
+                  </span>
+                ) : (
+                  <span className="text-on-surface-variant/80 tabular-nums">
+                    (الإجمالي: {affiliationBreakdown.totalScoped})
+                  </span>
+                )}
+              </span>
+
+              <div
+                role="group"
+                aria-label="تحليل وتصفية حسب جهة التوظيف"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {affiliationBreakdown.items.map((item) => {
+                  const isSelected = affiliationFilter === item.key;
+                  const handleToggle = () => {
+                    onSelectAffiliationFilter(isSelected ? 'ALL' : item.key);
+                  };
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`تصفية حسب جهة التوظيف ${item.label}: ${item.count}`}
+                      onClick={handleToggle}
+                      className={
+                        isSelected
+                          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-primary text-on-primary border border-primary font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap tabular-nums'
+                          : item.count > 0
+                          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-surface-container-lowest text-on-surface border border-border-subtle hover:border-secondary hover:text-primary font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap tabular-nums'
+                          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-surface-container-lowest/60 text-on-surface-variant border border-border-subtle/70 hover:border-secondary hover:text-on-surface font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap tabular-nums'
+                      }
+                    >
+                      <span>{item.label}:</span>
+                      <strong
+                        className={
+                          isSelected
+                            ? 'text-on-primary'
+                            : item.isUnassigned
+                            ? 'text-on-surface-variant'
+                            : item.count > 0
+                            ? 'text-secondary'
+                            : 'text-on-surface-variant/80'
+                        }
+                      >
+                        {item.count}
+                      </strong>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {affiliationFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => onSelectAffiliationFilter('ALL')}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-secondary/40 bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-body-sm" aria-hidden="true">
+                  close
+                </span>
+                <span>عرض كل الجهات</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React from 'react';
-import { DisplayMode, StatusFilter } from '../types/org';
+import { AffiliationFilter, DisplayMode, StatusFilter } from '../types/org';
+import { UNASSIGNED_AFFILIATION } from '../utils/orgCatalogs';
 
 interface ToolbarProps {
   searchQuery: string;
@@ -10,6 +11,9 @@ interface ToolbarProps {
   subDepartmentFilter: string;
   subDepartments: string[];
   onSubDepartmentFilterChange: (subDept: string) => void;
+  affiliationFilter: AffiliationFilter;
+  affiliationOptions: string[];
+  onAffiliationFilterChange: (affiliation: AffiliationFilter) => void;
   statusFilter: StatusFilter;
   onStatusFilterChange: (status: StatusFilter) => void;
   displayMode: DisplayMode;
@@ -32,6 +36,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   subDepartmentFilter,
   subDepartments,
   onSubDepartmentFilterChange,
+  affiliationFilter,
+  affiliationOptions,
+  onAffiliationFilterChange,
   statusFilter,
   onStatusFilterChange,
   displayMode,
@@ -55,12 +62,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       id="toolbar-section"
       className="bg-surface-container-low border-b border-border-subtle"
     >
-      <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="max-w-[1600px] mx-auto px-gutter-md xl:px-gutter-lg py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5">
         {/* Search & Cascading Filters */}
-        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[260px]">
-          <div className="relative w-44 xl:w-48 shrink-0">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 flex-1 min-w-0">
+          <div className="relative w-32 xl:w-36 shrink-0">
             <span
-              className="material-symbols-outlined text-title-md text-on-surface-variant absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="material-symbols-outlined text-title-md text-on-surface-variant absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             >
               search
@@ -71,7 +78,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="بحث بالاسم أو الرمز..."
-              className="w-full pr-8 pl-2.5 py-1.5 rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary"
+              className="w-full pr-7 pl-2 py-1.5 rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary"
             />
           </div>
 
@@ -80,7 +87,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             aria-label="تصفية حسب الإدارة الرئيسية"
             value={mainDepartmentFilter}
             onChange={(e) => onMainDepartmentFilterChange(e.target.value)}
-            className="max-w-[155px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2.5 pl-7 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate"
+            className="max-w-[122px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ALL">كل الإدارات الرئيسية</option>
             {mainDepartments.map((d) => (
@@ -96,10 +103,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             value={subDepartmentFilter}
             disabled={subDepartments.length === 0}
             onChange={(e) => onSubDepartmentFilterChange(e.target.value)}
-            className="max-w-[150px] rounded-[8px] border border-border-subtle bg-surface-container-lowest disabled:bg-surface-container disabled:text-on-surface-variant/60 text-on-surface font-body text-label-sm py-1.5 pr-2.5 pl-7 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate"
+            className="max-w-[106px] rounded-[8px] border border-border-subtle bg-surface-container-lowest disabled:bg-surface-container disabled:text-on-surface-variant/60 text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ALL">
-              {subDepartments.length === 0 ? 'لا توجد فروع' : 'كل الفروع / الأقسام'}
+              {subDepartments.length === 0 ? 'لا توجد فروع' : 'كل الفروع'}
             </option>
             {subDepartments.map((sub) => (
               <option key={sub} value={sub}>
@@ -109,11 +116,27 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </select>
 
           <select
+            id="affiliation-filter"
+            aria-label="تصفية حسب جهة التوظيف"
+            value={affiliationFilter}
+            onChange={(e) => onAffiliationFilterChange(e.target.value as AffiliationFilter)}
+            className="max-w-[116px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+          >
+            <option value="ALL">كل جهات التوظيف</option>
+            {affiliationOptions.map((affName) => (
+              <option key={affName} value={affName}>
+                {affName}
+              </option>
+            ))}
+            <option value={UNASSIGNED_AFFILIATION}>غير محدد</option>
+          </select>
+
+          <select
             id="status-filter"
             aria-label="تصفية حسب الحالة"
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
-            className="max-w-[140px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2.5 pl-7 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate"
+            className="max-w-[110px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ACTIVE_ALL">جميع الحالات</option>
             <option value="acting">مكلف فقط</option>
@@ -125,7 +148,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         {/* Display Modes & CRUD Actions */}
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
           {/* Display Mode Switcher */}
           <div
             role="tablist"
@@ -143,8 +166,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   onClick={() => onDisplayModeChange(tab.id)}
                   className={
                     active
-                      ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-secondary text-on-secondary font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
-                      : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] text-on-surface-variant hover:bg-surface-container-high font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
+                      ? 'inline-flex items-center gap-1 px-2 py-1 rounded-[6px] bg-secondary text-on-secondary font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
+                      : 'inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-on-surface-variant hover:bg-surface-container-high font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
                   }
                 >
                   <span className="material-symbols-outlined text-body-md" aria-hidden="true">
@@ -164,8 +187,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             onClick={onSaveTreeChanges}
             className={
               hasUnsavedChanges
-                ? 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[8px] bg-secondary text-on-secondary hover:bg-primary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 shadow-sm disabled:opacity-60'
-                : 'inline-flex items-center gap-1 px-3 py-1.5 rounded-[8px] border border-secondary bg-surface-container-lowest text-secondary hover:bg-secondary-container transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60'
+                ? 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-secondary text-on-secondary hover:bg-primary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 shadow-sm disabled:opacity-60'
+                : 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] border border-secondary bg-surface-container-lowest text-secondary hover:bg-secondary-container transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60'
             }
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -180,7 +203,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           <button
             type="button"
             onClick={onAddPosition}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[8px] bg-primary text-on-primary hover:bg-secondary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-primary text-on-primary hover:bg-secondary transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               add_circle

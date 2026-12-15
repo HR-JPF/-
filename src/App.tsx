@@ -12,14 +12,18 @@ import { Toolbar } from './components/Toolbar';
 import { createInitialStoreState, INITIAL_SPEC, ROLE_SCOPE_OPTIONS } from './data/initialSpec';
 import {
   addPersonToCloud,
+  deleteAffiliationFromCloud,
   deleteDepartmentFromCloud,
   deleteJobTitleFromCloud,
+  saveAffiliationToCloud,
   saveDepartmentToCloud,
   saveEntityTreeToCloud,
   saveJobTitleToCloud,
   subscribeOrgCloudData,
 } from './services/orgFirestore';
 import {
+  AffiliationFilter,
+  AffiliationRecord,
   AssignmentType,
   AuditLogEntry,
   CardOffset,
@@ -37,8 +41,11 @@ import {
 } from './types/org';
 import {
   buildClonedPositionDraft,
+  computeAffiliationBreakdown,
+  createDefaultAffiliations,
   createDefaultDepartmentsByEntity,
   createDefaultJobTitles,
+  matchesAffiliationFilter,
   PositionDraft,
   resolvePositionDepartments,
 } from './utils/orgCatalogs';
@@ -55,6 +62,7 @@ interface PersistedStore {
   entities: EntityDefinition[];
   departmentsByEntity: Record<EntityId, DepartmentRecord[]>;
   jobTitles: JobTitleRecord[];
+  affiliations: AffiliationRecord[];
   persons: PersonRecord[];
   positionsByEntity: Record<EntityId, PositionRecord[]>;
   cardOffsetsByEntity: Record<EntityId, Record<string, CardOffset>>;
@@ -97,6 +105,10 @@ function loadInitialStore(): PersistedStore {
           Array.isArray(parsed.jobTitles) && parsed.jobTitles.length > 0
             ? parsed.jobTitles
             : createDefaultJobTitles(parsed.positionsByEntity);
+        const affiliations =
+          Array.isArray(parsed.affiliations) && parsed.affiliations.length > 0
+            ? parsed.affiliations
+            : createDefaultAffiliations();
 
         return {
           entities:
@@ -105,6 +117,7 @@ function loadInitialStore(): PersistedStore {
               : INITIAL_SPEC.entities.map((e) => ({ ...e })),
           departmentsByEntity,
           jobTitles,
+          affiliations,
           persons: parsed.persons,
           positionsByEntity: parsed.positionsByEntity,
           cardOffsetsByEntity: parsed.cardOffsetsByEntity || { TRM: {}, WTH: {}, GRS: {} },
@@ -150,6 +163,7 @@ export default function App() {
     GRS: new Set(),
   });
   const cloudJobTitleIdsRef = useRef<Set<string>>(new Set());
+  const cloudAffiliationIdsRef = useRef<Set<string>>(new Set());
   const cloudPersonIdsRef = useRef<Set<string>>(new Set());
 
   const [activeEntityId, setActiveEntityId] = useState<EntityId>('TRM');
@@ -157,6 +171,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mainDepartmentFilter, setMainDepartmentFilter] = useState('ALL');
   const [subDepartmentFilter, setSubDepartmentFilter] = useState('ALL');
+  const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ACTIVE_ALL');
   const [focusDepartment, setFocusDepartment] = useState('');
   const [resetSignal, setResetSignal] = useState(0);
@@ -256,6 +271,18 @@ export default function App() {
           const nextStore: PersistedStore = {
             ...prev,
             jobTitles,
+          };
+          persistStore(nextStore);
+          return nextStore;
+        });
+      },
+      onAffiliations: ({ affiliations, affiliationIds }) => {
+        cloudAffiliationIdsRef.current = affiliationIds;
+        if (affiliationIds.size === 0) return;
+        setStore((prev) => {
+          const nextStore: PersistedStore = {
+            ...prev,
+            affiliations,
           };
           persistStore(nextStore);
           return nextStore;
@@ -443,6 +470,92 @@ export default function App() {
     return activeMainDepartments[0] || '';
   }, [focusDepartment, activeMainDepartments]);
 
+  // Scoped positions for Header affiliation analytics (respects department scope, ignores affiliation filter itself so user sees all counts)
+  const { scopedPositionsForAffiliation, affiliationScopeLabel } = useMemo(() => {
+    const activeOnly = activeEntityPositions.filter((p) => !p.archived);
+    const activeMain =
+      displayMode === 'department-focus' && resolvedFocusDepartment
+        ? resolvedFocusDepartment
+        : mainDepartmentFilter !== 'ALL'
+        ? mainDepartmentFilter
+        : null;
+    const activeSub = subDepartmentFilter !== 'ALL' ? subDepartmentFilter : null;
+
+    if (!activeMain && !activeSub) {
+      return { scopedPositionsForAffiliation: activeOnly, affiliationScopeLabel: null };
+    }
+
+    const scoped = activeOnly.filter((pos) => {
+      const resolved = resolvePositionDepartments(pos, activeEntityDepartments);
+      if (activeMain && resolved.mainDepartment !== activeMain) return false;
+      if (activeSub && resolved.subDepartment !== activeSub) return false;
+      return true;
+    });
+
+    const label = activeSub
+      ? activeMain
+        ? `${activeMain} / ${activeSub}`
+        : activeSub
+      : activeMain;
+
+    return { scopedPositionsForAffiliation: scoped, affiliationScopeLabel: label };
+  }, [
+    activeEntityPositions,
+    activeEntityDepartments,
+    displayMode,
+    resolvedFocusDepartment,
+    mainDepartmentFilter,
+    subDepartmentFilter,
+  ]);
+
+  const affiliationBreakdown = useMemo(
+    () => computeAffiliationBreakdown(scopedPositionsForAffiliation, store.affiliations),
+    [scopedPositionsForAffiliation, store.affiliations]
+  );
+
+  const activeAffiliationOptions = useMemo(() => {
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    [...store.affiliations]
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'))
+      .forEach((aff) => {
+        const clean = aff.name.trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          ordered.push(clean);
+        }
+      });
+    activeEntityPositions
+      .filter((p) => !p.archived)
+      .forEach((p) => {
+        const clean = (p.employmentAffiliation || '').trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          ordered.push(clean);
+        }
+      });
+    return ordered;
+  }, [store.affiliations, activeEntityPositions]);
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    mainDepartmentFilter !== 'ALL' ||
+    subDepartmentFilter !== 'ALL' ||
+    affiliationFilter !== 'ALL' ||
+    statusFilter !== 'ACTIVE_ALL';
+
+  const handleClearAllFilters = useCallback(() => {
+    setSearchQuery('');
+    setMainDepartmentFilter('ALL');
+    setSubDepartmentFilter('ALL');
+    setAffiliationFilter('ALL');
+    setStatusFilter('ACTIVE_ALL');
+    if (displayMode === 'department-focus') {
+      setDisplayMode('full-chart');
+    }
+    setResetSignal((s) => s + 1);
+  }, [displayMode]);
+
   const filteredPositions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return activeEntityPositions.filter((pos) => {
@@ -477,14 +590,20 @@ export default function App() {
         }
       }
 
+      if (!matchesAffiliationFilter(pos, affiliationFilter)) {
+        return false;
+      }
+
       if (q) {
         const pName = (getPersonName(pos.personId) || '').toLowerCase();
+        const affName = (pos.employmentAffiliation || '').toLowerCase();
         const match =
           pos.id.toLowerCase().includes(q) ||
           pos.jobTitle.toLowerCase().includes(q) ||
           pos.department.toLowerCase().includes(q) ||
           resolved.mainDepartment.toLowerCase().includes(q) ||
           resolved.subDepartment.toLowerCase().includes(q) ||
+          affName.includes(q) ||
           pName.includes(q);
         if (!match) return false;
       }
@@ -498,6 +617,7 @@ export default function App() {
     resolvedFocusDepartment,
     mainDepartmentFilter,
     subDepartmentFilter,
+    affiliationFilter,
     searchQuery,
     getPersonName,
   ]);
@@ -538,6 +658,7 @@ export default function App() {
     setActiveEntityId(eid);
     setMainDepartmentFilter('ALL');
     setSubDepartmentFilter('ALL');
+    setAffiliationFilter('ALL');
     setFocusDepartment('');
     setResetSignal((s) => s + 1);
   };
@@ -589,12 +710,14 @@ export default function App() {
         positions: entityPositions,
         departments: entityDepartments,
         jobTitles: store.jobTitles,
+        affiliations: store.affiliations,
         offsets: entityOffsets,
         collapsedIds: entityCollapsed,
         persons: store.persons,
         existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
         existingCloudDepartmentIds: cloudDepartmentIdsRef.current[activeEntityId],
         existingCloudJobTitleIds: cloudJobTitleIdsRef.current,
+        existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
         existingCloudPersonIds: cloudPersonIdsRef.current,
         auditEntry: entry,
         uid: roleScope,
@@ -660,12 +783,14 @@ export default function App() {
         positions: store.positionsByEntity[activeEntityId] || [],
         departments: store.departmentsByEntity[activeEntityId] || [],
         jobTitles: store.jobTitles,
+        affiliations: store.affiliations,
         offsets: store.cardOffsetsByEntity[activeEntityId] || {},
         collapsedIds: store.collapsedIdsByEntity[activeEntityId] || [],
         persons: store.persons,
         existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
         existingCloudDepartmentIds: cloudDepartmentIdsRef.current[activeEntityId],
         existingCloudJobTitleIds: cloudJobTitleIdsRef.current,
+        existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
         existingCloudPersonIds: cloudPersonIdsRef.current,
         auditEntry: entry,
         uid: roleScope,
@@ -710,6 +835,13 @@ export default function App() {
 
   const handleSubDepartmentFilterChange = (subDept: string) => {
     setSubDepartmentFilter(subDept);
+    if (displayMode !== 'employee-list') {
+      setResetSignal((s) => s + 1);
+    }
+  };
+
+  const handleAffiliationFilterChange = (nextAff: AffiliationFilter) => {
+    setAffiliationFilter(nextAff);
     if (displayMode !== 'employee-list') {
       setResetSignal((s) => s + 1);
     }
@@ -777,6 +909,7 @@ export default function App() {
     personId: string | null;
     employmentStatus: EmploymentStatus;
     assignmentType: AssignmentType;
+    employmentAffiliation: string;
     notes: string;
     reason: string;
   }) => {
@@ -794,6 +927,7 @@ export default function App() {
         department: data.department,
         mainDepartment: data.mainDepartment,
         subDepartment: data.subDepartment,
+        employmentAffiliation: data.employmentAffiliation || undefined,
         parentPositionId: data.parentPositionId,
         employmentStatus: data.employmentStatus,
         assignmentType: data.assignmentType,
@@ -831,6 +965,7 @@ export default function App() {
         department: data.department,
         mainDepartment: data.mainDepartment,
         subDepartment: data.subDepartment,
+        employmentAffiliation: data.employmentAffiliation || undefined,
         jobTitle: data.jobTitle,
         parentPositionId: data.parentPositionId,
         personId: data.personId,
@@ -1323,6 +1458,107 @@ export default function App() {
     }
   };
 
+  const handleAddAffiliation = async (name: string): Promise<AffiliationRecord | null> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return null;
+    }
+    const cleanName = name.trim();
+    if (!cleanName) return null;
+
+    const existing = store.affiliations.find((a) => a.name === cleanName);
+    if (existing) {
+      showToast(`جهة التوظيف "${cleanName}" مسجلة مسبقاً.`, 'error');
+      return existing;
+    }
+
+    const uniqueSuffix = `${Date.now().toString(36).slice(-4)}-${Math.random()
+      .toString(36)
+      .slice(2, 5)}`.toUpperCase();
+    const newAff: AffiliationRecord = {
+      id: `AFF-${uniqueSuffix}`,
+      name: cleanName,
+      sortOrder: store.affiliations.length,
+    };
+
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'إضافة جهة توظيف / برنامج',
+      newAff.id,
+      null,
+      newAff,
+      'تحديث قائمة جهات التوظيف والبرامج',
+      'ALL'
+    );
+
+    try {
+      await saveAffiliationToCloud({
+        affiliation: newAff,
+        allAffiliations: store.affiliations,
+        existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      const nextAffiliations = [...store.affiliations, newAff].sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar')
+      );
+      const nextStore: PersistedStore = {
+        ...store,
+        affiliations: nextAffiliations,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تمت إضافة "${cleanName}" إلى قائمة جهات التوظيف.`);
+      return newAff;
+    } catch {
+      showToast('تعذر حفظ جهة التوظيف في قاعدة البيانات السحابية.', 'error');
+      return null;
+    }
+  };
+
+  const handleDeleteAffiliation = async (affiliationId: string): Promise<void> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return;
+    }
+    const target = store.affiliations.find((a) => a.id === affiliationId);
+    if (!target) return;
+
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'حذف جهة توظيف / برنامج',
+      affiliationId,
+      target,
+      null,
+      'تنظيم قائمة جهات التوظيف والبرامج',
+      'ALL'
+    );
+    try {
+      await deleteAffiliationFromCloud({
+        affiliationId,
+        existsInCloud: cloudAffiliationIdsRef.current.has(affiliationId),
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      const nextStore: PersistedStore = {
+        ...store,
+        affiliations: store.affiliations.filter((a) => a.id !== affiliationId),
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      if (affiliationFilter === target.name) {
+        setAffiliationFilter('ALL');
+      }
+      showToast(`تم حذف "${target.name}" من القائمة المرجعية.`);
+    } catch {
+      showToast('تعذر حذف جهة التوظيف من قاعدة البيانات السحابية.', 'error');
+    }
+  };
+
   const handleAddPerson = async (fullName: string): Promise<PersonRecord | null> => {
     if (roleScope === 'VIEWER') {
       notifyEditBlocked();
@@ -1476,6 +1712,10 @@ export default function App() {
           onSelectEntity={handleSelectEntity}
           onEditActiveEntity={handleOpenEditActiveEntity}
           positionsByEntity={store.positionsByEntity}
+          affiliationBreakdown={affiliationBreakdown}
+          affiliationScopeLabel={affiliationScopeLabel}
+          affiliationFilter={affiliationFilter}
+          onSelectAffiliationFilter={handleAffiliationFilterChange}
         />
 
         <Toolbar
@@ -1487,6 +1727,9 @@ export default function App() {
           subDepartmentFilter={subDepartmentFilter}
           subDepartments={activeSubDepartments}
           onSubDepartmentFilterChange={handleSubDepartmentFilterChange}
+          affiliationFilter={affiliationFilter}
+          affiliationOptions={activeAffiliationOptions}
+          onAffiliationFilterChange={handleAffiliationFilterChange}
           statusFilter={statusFilter}
           onStatusFilterChange={handleStatusFilterChange}
           displayMode={displayMode}
@@ -1518,6 +1761,8 @@ export default function App() {
             onEditPosition={handleOpenEditPosition}
             onClonePosition={handleClonePosition}
             onRestorePosition={handleRestorePosition}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearAllFilters}
           />
         ) : (
           <OrgChartCanvas
@@ -1582,6 +1827,8 @@ export default function App() {
             getPersonName={getPersonName}
             getPersonPositions={getPersonPositions}
             resetSignal={resetSignal}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearAllFilters}
           />
         )}
       </main>
@@ -1595,6 +1842,7 @@ export default function App() {
         allEntityPositions={activeEntityPositions}
         entityDepartments={activeEntityDepartments}
         jobTitles={store.jobTitles}
+        affiliations={store.affiliations}
         persons={store.persons}
         onClose={() =>
           setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null })
@@ -1604,6 +1852,7 @@ export default function App() {
         onQuickAddPerson={handleAddPerson}
         onQuickAddDepartment={handleAddDepartment}
         onQuickAddJobTitle={handleAddJobTitle}
+        onQuickAddAffiliation={handleAddAffiliation}
         onDetachEmployee={handleDetachEmployee}
         onArchivePosition={handleArchivePosition}
         onDeletePosition={handleDeletePosition}
@@ -1614,12 +1863,15 @@ export default function App() {
         activeEntity={activeEntity}
         departments={activeEntityDepartments}
         jobTitles={store.jobTitles}
+        affiliations={store.affiliations}
         positions={activeEntityPositions}
         onAddDepartment={handleAddDepartment}
         onUpdateDepartment={handleUpdateDepartment}
         onDeleteDepartment={handleDeleteDepartment}
         onAddJobTitle={handleAddJobTitle}
         onDeleteJobTitle={handleDeleteJobTitle}
+        onAddAffiliation={handleAddAffiliation}
+        onDeleteAffiliation={handleDeleteAffiliation}
         onClose={() => setCatalogsModalOpen(false)}
       />
 
