@@ -8,6 +8,7 @@ import {
   RoleScope,
 } from '../types/org';
 import { AffiliationBreakdown } from '../utils/orgCatalogs';
+import { APP_VERSION, formatAppVersionLabel } from '../config/appVersion';
 
 interface HeaderProps {
   lastUpdated: string;
@@ -71,11 +72,19 @@ export const Header: React.FC<HeaderProps> = ({
             <h1 className="font-headline text-headline-md text-on-primary text-balance">
               الهيكل التنظيمي والوظيفي
             </h1>
-            <div className="flex flex-wrap items-center gap-gutter-md text-primary-container">
+            <div className="flex flex-wrap items-center gap-gutter-sm text-primary-container">
               <span className="font-body text-body-sm">المنصة المؤسسية الموحدة</span>
               <span aria-hidden="true">•</span>
               <span className="font-body text-body-sm tabular-nums">
                 آخر تحديث: {lastUpdated}
+              </span>
+              <span aria-hidden="true">•</span>
+              <span
+                id="app-version-badge"
+                title="رقم إصدار المنصة"
+                className="inline-flex items-center px-2 py-0.5 rounded-[6px] bg-on-primary/15 border border-on-primary/25 text-on-primary font-label text-label-sm tabular-nums leading-tight"
+              >
+                {formatAppVersionLabel(APP_VERSION)}
               </span>
             </div>
           </div>
