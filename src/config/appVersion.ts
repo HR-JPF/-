@@ -8,8 +8,9 @@
  * - 1.x: Live no-login Firestore sync, card cloning, fixed toolbar, 5 main departments & catalogs, affiliation analytics
  * - 2.0: 6-level official hierarchy with color coding, top-down tree ordering, direct subordinate (+) creation, acting/vacant highlights
  * - 2.1: Added header platform version badge next to last updated timestamp
+ * - 2.2: Added interactive acting (المكلف) count & quick-filter chip inside the employment affiliation analytics bar
  */
-export const APP_VERSION = '2.1';
+export const APP_VERSION = '2.2';
 
 export type VersionBumpKind = 'minor' | 'major';
 

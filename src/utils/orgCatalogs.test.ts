@@ -8,6 +8,7 @@ import {
   createDefaultDepartmentsByEntity,
   createDefaultJobTitles,
   getDepartmentReportingOptions,
+  isActingPosition,
   matchesAffiliationFilter,
   resolveAutoParentPositionId,
   resolvePositionDepartments,
@@ -109,20 +110,24 @@ test('computeAffiliationBreakdown counts active positions across all 6 affiliati
   );
 
   const samplePositions = [
-    { archived: false, employmentAffiliation: 'الجمعية' },
-    { archived: false, employmentAffiliation: 'الجمعية' },
-    { archived: false, employmentAffiliation: 'وثر' },
-    { archived: false, employmentAffiliation: 'تمهير' },
-    { archived: false, employmentAffiliation: 'تدريب تعاوني' },
-    { archived: false, employmentAffiliation: '' },
-    { archived: false, employmentAffiliation: undefined },
-    { archived: true, employmentAffiliation: 'تمهير' }, // archived must be excluded
+    { archived: false, employmentAffiliation: 'الجمعية', employmentStatus: 'active' as const, assignmentType: 'permanent' as const },
+    { archived: false, employmentAffiliation: 'الجمعية', employmentStatus: 'acting' as const, assignmentType: 'acting' as const },
+    { archived: false, employmentAffiliation: 'وثر', employmentStatus: 'active' as const, assignmentType: 'acting' as const },
+    { archived: false, employmentAffiliation: 'تمهير', employmentStatus: 'active' as const, assignmentType: 'temporary' as const },
+    { archived: false, employmentAffiliation: 'تدريب تعاوني', employmentStatus: 'active' as const, assignmentType: 'temporary' as const },
+    { archived: false, employmentAffiliation: '', employmentStatus: 'vacant' as const, assignmentType: 'permanent' as const },
+    { archived: false, employmentAffiliation: undefined, employmentStatus: 'unconfirmed' as const, assignmentType: 'permanent' as const },
+    { archived: true, employmentAffiliation: 'تمهير', employmentStatus: 'acting' as const, assignmentType: 'acting' as const }, // archived must be excluded
   ];
 
   const breakdown = computeAffiliationBreakdown(samplePositions, affiliations);
   assert.equal(breakdown.totalScoped, 7);
   assert.equal(breakdown.assignedCount, 5);
   assert.equal(breakdown.unassignedCount, 2);
+  assert.equal(breakdown.actingCount, 2);
+  assert.equal(isActingPosition({ employmentStatus: 'acting', assignmentType: 'permanent' }), true);
+  assert.equal(isActingPosition({ employmentStatus: 'active', assignmentType: 'acting' }), true);
+  assert.equal(isActingPosition({ employmentStatus: 'active', assignmentType: 'permanent' }), false);
 
   const byKey = Object.fromEntries(breakdown.items.map((item) => [item.key, item.count]));
   assert.equal(byKey['الجمعية'], 2);

@@ -36,7 +36,14 @@ export interface AffiliationBreakdown {
   totalScoped: number;
   assignedCount: number;
   unassignedCount: number;
+  actingCount: number;
   items: AffiliationStatItem[];
+}
+
+export function isActingPosition(
+  pos: Partial<Pick<PositionRecord, 'employmentStatus' | 'assignmentType'>>
+): boolean {
+  return pos.employmentStatus === 'acting' || pos.assignmentType === 'acting';
 }
 
 export function createDefaultAffiliations(): AffiliationRecord[] {
@@ -60,14 +67,19 @@ export function matchesAffiliationFilter(
 }
 
 export function computeAffiliationBreakdown(
-  positions: Pick<PositionRecord, 'archived' | 'employmentAffiliation'>[],
+  positions: (Pick<PositionRecord, 'archived' | 'employmentAffiliation'> &
+    Partial<Pick<PositionRecord, 'employmentStatus' | 'assignmentType'>>)[],
   affiliations: AffiliationRecord[]
 ): AffiliationBreakdown {
   const activePositions = positions.filter((p) => !p.archived);
   const counts = new Map<string, number>();
   let unassignedCount = 0;
+  let actingCount = 0;
 
   activePositions.forEach((pos) => {
+    if (isActingPosition(pos)) {
+      actingCount += 1;
+    }
     const clean = (pos.employmentAffiliation || '').trim();
     if (!clean) {
       unassignedCount += 1;
@@ -118,6 +130,7 @@ export function computeAffiliationBreakdown(
     totalScoped: activePositions.length,
     assignedCount: activePositions.length - unassignedCount,
     unassignedCount,
+    actingCount,
     items,
   };
 }

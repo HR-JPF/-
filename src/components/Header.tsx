@@ -6,8 +6,9 @@ import {
   EntityId,
   PositionRecord,
   RoleScope,
+  StatusFilter,
 } from '../types/org';
-import { AffiliationBreakdown } from '../utils/orgCatalogs';
+import { AffiliationBreakdown, isActingPosition } from '../utils/orgCatalogs';
 import { APP_VERSION, formatAppVersionLabel } from '../config/appVersion';
 
 interface HeaderProps {
@@ -28,6 +29,8 @@ interface HeaderProps {
   affiliationScopeLabel: string | null;
   affiliationFilter: AffiliationFilter;
   onSelectAffiliationFilter: (nextFilter: AffiliationFilter) => void;
+  statusFilter: StatusFilter;
+  onToggleActingFilter: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -48,12 +51,12 @@ export const Header: React.FC<HeaderProps> = ({
   affiliationScopeLabel,
   affiliationFilter,
   onSelectAffiliationFilter,
+  statusFilter,
+  onToggleActingFilter,
 }) => {
   const allEntityPositions = positionsByEntity[activeEntityId] || [];
   const allActive = allEntityPositions.filter((p) => !p.archived);
-  const actingCount = allActive.filter(
-    (p) => p.employmentStatus === 'acting' || p.assignmentType === 'acting'
-  ).length;
+  const actingCount = allActive.filter((p) => isActingPosition(p)).length;
   const vacantCount = allActive.filter((p) => p.employmentStatus === 'vacant').length;
   const archivedCount = allEntityPositions.filter((p) => p.archived).length;
   const activeEntityHasUnsaved = dirtyEntities.has(activeEntityId);
@@ -304,19 +307,45 @@ export const Header: React.FC<HeaderProps> = ({
                     </button>
                   );
                 })}
+
+                <span className="h-4 w-px bg-border-subtle/80 mx-0.5" aria-hidden="true" />
+                <button
+                  id="btn-analytics-acting"
+                  type="button"
+                  aria-pressed={statusFilter === 'acting'}
+                  aria-label={`تصفية حسب المكلف: ${affiliationBreakdown.actingCount}`}
+                  onClick={onToggleActingFilter}
+                  className={
+                    statusFilter === 'acting'
+                      ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#D97706] text-white border border-[#B45309] font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap tabular-nums'
+                      : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#FFF4E5] text-[#92400E] border border-[#F59E0B] hover:bg-[#FDE68A]/70 font-label text-label-sm transition-colors duration-150 cursor-pointer whitespace-nowrap tabular-nums'
+                  }
+                >
+                  <span>المكلف:</span>
+                  <strong className={statusFilter === 'acting' ? 'text-white' : 'text-[#B45309]'}>
+                    {affiliationBreakdown.actingCount}
+                  </strong>
+                </button>
               </div>
             </div>
 
-            {affiliationFilter !== 'ALL' && (
+            {(affiliationFilter !== 'ALL' || statusFilter === 'acting') && (
               <button
                 type="button"
-                onClick={() => onSelectAffiliationFilter('ALL')}
+                onClick={() => {
+                  if (affiliationFilter !== 'ALL') {
+                    onSelectAffiliationFilter('ALL');
+                  }
+                  if (statusFilter === 'acting') {
+                    onToggleActingFilter();
+                  }
+                }}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-secondary/40 bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span className="material-symbols-outlined text-body-sm" aria-hidden="true">
                   close
                 </span>
-                <span>عرض كل الجهات</span>
+                <span>عرض الكل</span>
               </button>
             )}
           </div>

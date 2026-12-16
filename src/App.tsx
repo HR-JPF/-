@@ -47,6 +47,7 @@ import {
   createDefaultAffiliations,
   createDefaultDepartmentsByEntity,
   createDefaultJobTitles,
+  isActingPosition,
   matchesAffiliationFilter,
   PositionDraft,
   resolvePositionDepartments,
@@ -581,7 +582,9 @@ export default function App() {
         if (!pos.archived) return false;
       } else {
         if (pos.archived) return false;
-        if (statusFilter !== 'ACTIVE_ALL' && pos.employmentStatus !== statusFilter) {
+        if (statusFilter === 'acting') {
+          if (!isActingPosition(pos)) return false;
+        } else if (statusFilter !== 'ACTIVE_ALL' && pos.employmentStatus !== statusFilter) {
           return false;
         }
       }
@@ -1818,6 +1821,10 @@ export default function App() {
           affiliationScopeLabel={affiliationScopeLabel}
           affiliationFilter={affiliationFilter}
           onSelectAffiliationFilter={handleAffiliationFilterChange}
+          statusFilter={statusFilter}
+          onToggleActingFilter={() =>
+            handleStatusFilterChange(statusFilter === 'acting' ? 'ACTIVE_ALL' : 'acting')
+          }
         />
 
         <Toolbar
