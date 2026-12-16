@@ -4,11 +4,14 @@ import {
   AffiliationFilter,
   EntityDefinition,
   EntityId,
+  LevelFilter,
+  OrgLevel,
   PositionRecord,
   RoleScope,
   StatusFilter,
 } from '../types/org';
 import { AffiliationBreakdown, isActingPosition } from '../utils/orgCatalogs';
+import { LevelAnalyticsSummary } from '../utils/orgHierarchy';
 import { APP_VERSION, formatAppVersionLabel } from '../config/appVersion';
 
 interface HeaderProps {
@@ -31,6 +34,10 @@ interface HeaderProps {
   onSelectAffiliationFilter: (nextFilter: AffiliationFilter) => void;
   statusFilter: StatusFilter;
   onToggleActingFilter: () => void;
+  levelAnalytics: LevelAnalyticsSummary;
+  levelFilter: LevelFilter;
+  onSelectLevelFilter: (level: LevelFilter) => void;
+  onOpenLevelsAnalytics: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -53,6 +60,10 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectAffiliationFilter,
   statusFilter,
   onToggleActingFilter,
+  levelAnalytics,
+  levelFilter,
+  onSelectLevelFilter,
+  onOpenLevelsAnalytics,
 }) => {
   const allEntityPositions = positionsByEntity[activeEntityId] || [];
   const allActive = allEntityPositions.filter((p) => !p.archived);
@@ -63,7 +74,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="bg-primary text-on-primary border-b border-outline-variant">
-      <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+      <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1.5 flex flex-wrap items-center justify-between gap-gutter-sm">
         {/* Brand & Title */}
         <div className="flex items-center gap-gutter-md">
           <div className="w-9 h-9 rounded-lg bg-secondary flex items-center justify-center text-on-secondary shrink-0">
@@ -124,20 +135,21 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <button
+            id="btn-open-database-tables"
             type="button"
             onClick={onOpenCatalogs}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-[8px] bg-secondary hover:bg-secondary/90 text-on-secondary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-              category
+              table_chart
             </span>
-            <span className="font-label text-label-lg">القوائم المرجعية</span>
+            <span className="font-label text-label-lg">إدارة الجداول</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenAuditLog}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               history_edu
@@ -151,7 +163,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenPersonsDir}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-gutter-xs px-gutter-md py-1.5 rounded-[8px] bg-on-primary/10 hover:bg-on-primary/20 text-on-primary border border-on-primary/20 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               groups
@@ -163,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Independent Entity Navigation Tabs */}
       <div className="bg-surface-container-lowest text-on-surface border-b border-border-subtle">
-        <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1.5 flex flex-wrap items-center justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             <div
               role="tablist"
@@ -185,8 +197,8 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => onSelectEntity(ent.id)}
                     className={
                       isActive
-                        ? 'inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-lg bg-primary text-on-primary font-label text-label-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
-                        : 'inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-lg text-on-surface-variant hover:bg-surface-container font-label text-label-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
+                        ? 'inline-flex items-center gap-gutter-sm px-gutter-md py-1 rounded-lg bg-primary text-on-primary font-label text-label-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
+                        : 'inline-flex items-center gap-gutter-sm px-gutter-md py-1 rounded-lg text-on-surface-variant hover:bg-surface-container font-label text-label-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0'
                     }
                   >
                     <span>
@@ -247,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
           id="affiliation-analytics-bar"
           className="border-t border-border-subtle/70 bg-surface-container-low/50"
         >
-          <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant ml-1">
                 <span className="material-symbols-outlined text-body-md text-secondary" aria-hidden="true">
@@ -348,6 +360,84 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>عرض الكل</span>
               </button>
             )}
+          </div>
+        </div>
+        {/* Interactive Levels Quick-Filter Strip (Apex L1 -> Base L6 + Who's in Each Level) */}
+        <div
+          id="levels-quick-analytics-bar"
+          className="border-t border-border-subtle/70 bg-surface-container-lowest"
+        >
+          <div className="max-w-[1600px] mx-auto px-gutter-lg md:px-page-margin py-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant ml-1">
+                <span className="material-symbols-outlined text-body-md text-[#4C2A85]" aria-hidden="true">
+                  stairs
+                </span>
+                <span>توزيع المستويات</span>
+              </span>
+
+              <div
+                role="group"
+                aria-label="تصفية سريعة حسب المستوى التنظيمي"
+                className="flex flex-wrap items-center gap-1"
+              >
+                {levelAnalytics.buckets.map((bucket) => {
+                  const isSelected = levelFilter === bucket.level;
+                  const dotStyle =
+                    bucket.level === 4
+                      ? { backgroundColor: '#FFFFFF', border: '1px solid #94A3B8' }
+                      : { backgroundColor: bucket.meta.dotColorHex };
+                  return (
+                    <button
+                      key={bucket.level}
+                      type="button"
+                      data-header-level={bucket.level}
+                      aria-pressed={isSelected}
+                      aria-label={`تصفية حسب ${bucket.meta.label}: ${bucket.totalCount}`}
+                      onClick={() =>
+                        onSelectLevelFilter(isSelected ? 'ALL' : (bucket.level as OrgLevel))
+                      }
+                      className={
+                        isSelected
+                          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#361D5C] text-white border border-[#361D5C] font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap tabular-nums'
+                          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-surface-container-low text-on-surface border border-border-subtle hover:border-[#4C2A85] font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap tabular-nums'
+                      }
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                        style={dotStyle}
+                        aria-hidden="true"
+                      />
+                      <span>{bucket.meta.shortLabel}:</span>
+                      <strong>{bucket.totalCount}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {levelFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => onSelectLevelFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] border border-border-subtle bg-surface-container-low text-on-surface-variant hover:text-primary font-label text-label-sm cursor-pointer whitespace-nowrap"
+                >
+                  <span>كل المستويات</span>
+                </button>
+              )}
+              <button
+                id="btn-open-levels-roster"
+                type="button"
+                onClick={onOpenLevelsAnalytics}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[6px] border border-[#4C2A85]/35 bg-[#F5F1FA] text-[#361D5C] hover:bg-[#4C2A85] hover:text-white font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  insights
+                </span>
+                <span>من في كل مستوى؟</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

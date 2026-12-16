@@ -44,6 +44,7 @@ import {
   hydratePositionFromFirestore,
   isValidDocumentId,
 } from '../utils/firestoreSanitizers';
+import { computeTreeSaveDiff } from '../utils/orgCloudDiff';
 
 export const ENTITY_IDS: EntityId[] = ['TRM', 'WTH', 'GRS'];
 
@@ -410,9 +411,11 @@ export async function saveEntityTreeToCloud(params: {
   existingCloudJobTitleIds: Set<string>;
   existingCloudAffiliationIds: Set<string>;
   existingCloudPersonIds: Set<string>;
+  cloudPositionSignatures?: Map<string, string>;
+  cloudDepartmentSignatures?: Map<string, string>;
   auditEntry: AuditLogEntry;
   uid: string;
-}): Promise<void> {
+}): Promise<{ writtenPositions: number; deletedPositions: number; writtenDepartments: number }> {
   const {
     entity,
     positions,
@@ -427,6 +430,8 @@ export async function saveEntityTreeToCloud(params: {
     existingCloudJobTitleIds,
     existingCloudAffiliationIds,
     existingCloudPersonIds,
+    cloudPositionSignatures,
+    cloudDepartmentSignatures,
     auditEntry,
     uid,
   } = params;
@@ -441,25 +446,55 @@ export async function saveEntityTreeToCloud(params: {
     const entityPayload = buildEntityPayload(entity, collapsedIds, uid, ts);
     batch.set(doc(db, 'entities', entity.id), entityPayload);
 
-    // 1B. Upsert entity departments (and delete removed cloud departments)
-    const currentDeptIds = new Set<string>();
-    departments.forEach((dept) => {
+    // Compute minimal diff when cloud signatures are available (turns ~55 writes into 2-4 writes!)
+    const useDiff =
+      Boolean(cloudPositionSignatures && cloudPositionSignatures.size > 0) ||
+      Boolean(cloudDepartmentSignatures && cloudDepartmentSignatures.size > 0);
+
+    let positionsToUpsert = positions;
+    let positionIdsToDelete: string[] = [];
+    let departmentsToUpsert = departments;
+    let departmentIdsToDelete: string[] = [];
+
+    if (useDiff) {
+      const diff = computeTreeSaveDiff({
+        positions,
+        offsets,
+        departments,
+        cloudPositionSignatures: cloudPositionSignatures || new Map(),
+        cloudDepartmentSignatures: cloudDepartmentSignatures || new Map(),
+      });
+      positionsToUpsert = diff.positionsToUpsert;
+      positionIdsToDelete = diff.positionIdsToDelete;
+      departmentsToUpsert = diff.departmentsToUpsert;
+      departmentIdsToDelete = diff.departmentIdsToDelete;
+    } else {
+      const currentPosIds = new Set(positions.map((p) => p.id));
+      existingCloudPositionIds.forEach((oldPosId) => {
+        if (!currentPosIds.has(oldPosId)) positionIdsToDelete.push(oldPosId);
+      });
+      const currentDeptIds = new Set(departments.map((d) => d.id));
+      existingCloudDepartmentIds.forEach((oldDeptId) => {
+        if (!currentDeptIds.has(oldDeptId)) departmentIdsToDelete.push(oldDeptId);
+      });
+    }
+
+    // 1B. Upsert only changed/new entity departments (and delete removed cloud departments)
+    departmentsToUpsert.forEach((dept) => {
       const deptPayload = buildDepartmentPayload(dept, entity.id, uid, ts);
-      currentDeptIds.add(deptPayload.id);
       batch.set(
         doc(db, 'entities', entity.id, 'departments', deptPayload.id),
         deptPayload
       );
     });
-    existingCloudDepartmentIds.forEach((oldDeptId) => {
-      if (!currentDeptIds.has(oldDeptId) && isValidDocumentId(oldDeptId, 64)) {
+    departmentIdsToDelete.forEach((oldDeptId) => {
+      if (isValidDocumentId(oldDeptId, 64)) {
         batch.delete(doc(db, 'entities', entity.id, 'departments', oldDeptId));
       }
     });
 
-    // 2. Upsert all current positions for this entity
-    const currentPosIds = new Set<string>();
-    positions.forEach((pos) => {
+    // 2. Upsert only changed/new positions for this entity
+    positionsToUpsert.forEach((pos) => {
       const posPayload = buildPositionPayload(
         pos,
         entity.id,
@@ -467,13 +502,12 @@ export async function saveEntityTreeToCloud(params: {
         uid,
         ts
       );
-      currentPosIds.add(posPayload.id);
       batch.set(doc(db, 'entities', entity.id, 'positions', posPayload.id), posPayload);
     });
 
     // 3. Delete any cloud positions that were removed locally
-    existingCloudPositionIds.forEach((oldPosId) => {
-      if (!currentPosIds.has(oldPosId) && isValidDocumentId(oldPosId, 64)) {
+    positionIdsToDelete.forEach((oldPosId) => {
+      if (isValidDocumentId(oldPosId, 64)) {
         batch.delete(doc(db, 'entities', entity.id, 'positions', oldPosId));
       }
     });
@@ -494,7 +528,7 @@ export async function saveEntityTreeToCloud(params: {
       }
     });
 
-    // 4. Create any persons not yet stored in cloud (persons collection is append-only)
+    // 4. Create any persons not yet stored in cloud
     const referencedPersonIds = new Set(
       positions.map((p) => p.personId).filter((pid): pid is string => Boolean(pid))
     );
@@ -512,6 +546,32 @@ export async function saveEntityTreeToCloud(params: {
     const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
     batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
 
+    await batch.commit();
+    return {
+      writtenPositions: positionsToUpsert.length,
+      deletedPositions: positionIdsToDelete.length,
+      writtenDepartments: departmentsToUpsert.length,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, entityPath);
+  }
+}
+
+export async function saveEntityMetadataToCloud(params: {
+  entity: EntityDefinition;
+  collapsedIds: string[];
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { entity, collapsedIds, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const entityPath = `entities/${entity.id}`;
+  try {
+    const batch = writeBatch(db);
+    const entityPayload = buildEntityPayload(entity, collapsedIds, uid, ts);
+    batch.set(doc(db, 'entities', entity.id), entityPayload);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, entityPath);
@@ -723,5 +783,81 @@ export async function addPersonToCloud(params: {
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updatePersonInCloud(params: {
+  person: PersonRecord;
+  linkedPositionsToSync?: {
+    entityId: EntityId;
+    position: PositionRecord;
+    offset?: CardOffset;
+  }[];
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { person, linkedPositionsToSync = [], auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `persons/${person.id}`;
+  try {
+    const batch = writeBatch(db);
+    const personPayload = buildPersonPayload(person, uid, ts);
+    batch.set(doc(db, 'persons', personPayload.id), personPayload);
+    linkedPositionsToSync.forEach(({ entityId, position, offset }) => {
+      const posPayload = buildPositionPayload(position, entityId, offset, uid, ts);
+      batch.set(doc(db, 'entities', entityId, 'positions', posPayload.id), posPayload);
+    });
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePersonFromCloud(params: {
+  personId: string;
+  existsInCloud: boolean;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { personId, existsInCloud, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `persons/${personId}`;
+  try {
+    const batch = writeBatch(db);
+    if (existsInCloud && isValidDocumentId(personId, 64)) {
+      batch.delete(doc(db, 'persons', personId));
+    }
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSinglePositionToCloud(params: {
+  entity: EntityDefinition;
+  collapsedIds: string[];
+  position: PositionRecord;
+  offset?: CardOffset;
+  auditEntry: AuditLogEntry;
+  uid: string;
+}): Promise<void> {
+  const { entity, collapsedIds, position, offset, auditEntry, uid } = params;
+  const ts = serverTimestamp();
+  const path = `entities/${entity.id}/positions/${position.id}`;
+  try {
+    const batch = writeBatch(db);
+    const entityPayload = buildEntityPayload(entity, collapsedIds, uid, ts);
+    batch.set(doc(db, 'entities', entity.id), entityPayload);
+    const posPayload = buildPositionPayload(position, entity.id, offset, uid, ts);
+    batch.set(doc(db, 'entities', entity.id, 'positions', posPayload.id), posPayload);
+    const auditPayload = buildAuditLogPayload(auditEntry, uid, ts);
+    batch.set(doc(db, 'auditLogs', auditPayload.id), auditPayload);
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

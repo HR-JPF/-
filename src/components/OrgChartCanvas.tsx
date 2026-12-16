@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CardOffset, DepartmentRecord, DisplayMode, PositionRecord } from '../types/org';
+import { CardOffset, ConnectorSide, DepartmentRecord, DisplayMode, PositionRecord } from '../types/org';
 import { resolvePositionDepartments } from '../utils/orgCatalogs';
+import {
+  buildConnectorGeometry,
+  CONNECTOR_SIDE_SHORT_LABELS,
+  normalizeConnectorSide,
+} from '../utils/orgConnectors';
 import {
   ORG_LEVEL_META,
   PositionHierarchyInfo,
@@ -26,6 +31,7 @@ interface OrgChartCanvasProps {
   onEditPosition: (posId: string) => void;
   onClonePosition: (posId: string) => void;
   onAddSubordinate: (parentPosId: string) => void;
+  onChangeConnectorSide: (posId: string, side: ConnectorSide) => void;
   onOpenDepartmentTree: (deptName: string) => void;
   getPersonName: (personId: string | null) => string | null;
   getPersonPositions: (personId: string) => PositionRecord[];
@@ -37,11 +43,17 @@ interface OrgChartCanvasProps {
 interface EdgePair {
   parentId: string;
   childId: string;
+  side: ConnectorSide;
 }
 
 interface SvgCurve {
   id: string;
   d: string;
+  side: ConnectorSide;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
 }
 
 export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
@@ -63,6 +75,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   onEditPosition,
   onClonePosition,
   onAddSubordinate,
+  onChangeConnectorSide,
   onOpenDepartmentTree,
   getPersonName,
   getPersonPositions,
@@ -91,12 +104,12 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   cardOffsetsRef.current = cardOffsets;
 
   // Build tree structure and edge list in strict top-down hierarchical order
-  const { roots, childrenMap, edges } = useMemo(() => {
+  const { roots, childrenMap, edges, visibleIds } = useMemo(() => {
     const ordered = sortPositionsTopDown(filteredPositions, hierarchyMap);
-    const visibleIds = new Set(ordered.map((p) => p.id));
+    const idSet = new Set(ordered.map((p) => p.id));
     const map = new Map<string, PositionRecord[]>();
     ordered.forEach((p) => {
-      const pid = p.parentPositionId && visibleIds.has(p.parentPositionId) ? p.parentPositionId : '__ROOT__';
+      const pid = p.parentPositionId && idSet.has(p.parentPositionId) ? p.parentPositionId : '__ROOT__';
       const arr = map.get(pid) || [];
       arr.push(p);
       map.set(pid, arr);
@@ -107,7 +120,11 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
       const children = map.get(pos.id) || [];
       if (children.length > 0 && !collapsedIds.has(pos.id)) {
         children.forEach((child) => {
-          edgeList.push({ parentId: pos.id, childId: child.id });
+          edgeList.push({
+            parentId: pos.id,
+            childId: child.id,
+            side: normalizeConnectorSide(child.connectorSide),
+          });
           collectEdges(child);
         });
       }
@@ -115,7 +132,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     const rootNodes = map.get('__ROOT__') || [];
     rootNodes.forEach(collectEdges);
 
-    return { roots: rootNodes, childrenMap: map, edges: edgeList };
+    return { roots: rootNodes, childrenMap: map, edges: edgeList, visibleIds: idSet };
   }, [filteredPositions, hierarchyMap, collapsedIds]);
 
   const computeConnectors = useCallback(() => {
@@ -131,7 +148,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     });
 
     const nextCurves: SvgCurve[] = [];
-    edges.forEach(({ parentId, childId }) => {
+    edges.forEach(({ parentId, childId, side }) => {
       const parentEl = cardRefs.current.get(parentId);
       const childEl = cardRefs.current.get(childId);
       if (!parentEl || !childEl) return;
@@ -139,15 +156,22 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
       const pRect = parentEl.getBoundingClientRect();
       const cRect = childEl.getBoundingClientRect();
 
-      const startX = (pRect.left + pRect.width / 2 - stageRect.left) / scale;
-      const startY = (pRect.bottom - stageRect.top) / scale;
-      const endX = (cRect.left + cRect.width / 2 - stageRect.left) / scale;
-      const endY = (cRect.top - stageRect.top) / scale;
-      const midY = (startY + endY) / 2;
+      const geo = buildConnectorGeometry({
+        parentRect: pRect,
+        childRect: cRect,
+        stageRect,
+        scale,
+        side,
+      });
 
       nextCurves.push({
         id: `${parentId}->${childId}`,
-        d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
+        d: geo.d,
+        side: geo.side,
+        startX: geo.startX,
+        startY: geo.startY,
+        endX: geo.endX,
+        endY: geo.endY,
       });
     });
 
@@ -332,6 +356,8 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     const hierarchyInfo = hierarchyMap.get(pos.id);
     const effectiveLevel = hierarchyInfo?.effectiveLevel ?? 1;
     const levelMeta = ORG_LEVEL_META[effectiveLevel];
+    const connectorSide = normalizeConnectorSide(pos.connectorSide);
+    const hasVisibleParent = Boolean(pos.parentPositionId && visibleIds.has(pos.parentPositionId));
 
     // Status surface priority: vacant = soft red, acting = soft orange, otherwise official level palette
     const cardSurfaceClass = isVacant
@@ -349,6 +375,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
         }}
         data-pos-id={pos.id}
         data-org-level={effectiveLevel}
+        data-connector-side={connectorSide}
         data-card-status={isVacant ? 'vacant' : isActing ? 'acting' : pos.employmentStatus}
         onPointerDown={(e) => handleCardPointerDown(e, pos)}
         onPointerMove={handleCardPointerMove}
@@ -502,32 +529,79 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
           <div className="mb-gutter-xs" />
         )}
 
-        {/* Footer: Department + ID */}
+        {/* Footer: Department + Connector Wire Side Switcher + ID */}
         {(() => {
           const resolvedDept = resolvePositionDepartments(pos, entityDepartments);
           const deptChipLabel = resolvedDept.subDepartment
             ? `${resolvedDept.mainDepartment} / ${resolvedDept.subDepartment}`
             : resolvedDept.mainDepartment || pos.department;
+          const wireSides: { side: ConnectorSide; icon: string; title: string }[] = [
+            { side: 'right', icon: 'arrow_forward', title: 'خروج السلك من يمين البطاقة الأم' },
+            { side: 'bottom', icon: 'arrow_downward', title: 'خروج السلك من أسفل البطاقة الأم (قياسي)' },
+            { side: 'left', icon: 'arrow_back', title: 'خروج السلك من يسار البطاقة الأم' },
+          ];
           return (
-            <div className="flex items-center justify-between gap-2 pt-gutter-sm border-t border-border-subtle">
-              <button
-                type="button"
-                data-dept-link="true"
-                title="اضغط لفتح شجرة هذه الإدارة فقط"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenDepartmentTree(resolvedDept.mainDepartment || pos.department);
-                }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer max-w-[160px] truncate"
-              >
-                <span className="material-symbols-outlined text-body-sm shrink-0" aria-hidden="true">
-                  account_tree
+            <div className="pt-gutter-sm border-t border-border-subtle space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-dept-link="true"
+                  title="اضغط لفتح شجرة هذه الإدارة فقط"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDepartmentTree(resolvedDept.mainDepartment || pos.department);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container/60 text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label text-label-sm transition-colors cursor-pointer max-w-[160px] truncate"
+                >
+                  <span className="material-symbols-outlined text-body-sm shrink-0" aria-hidden="true">
+                    account_tree
+                  </span>
+                  <span className="truncate">{deptChipLabel}</span>
+                </button>
+                <span className="font-mono text-mono-sm text-on-surface-variant shrink-0">
+                  {pos.id}
                 </span>
-                <span className="truncate">{deptChipLabel}</span>
-              </button>
-              <span className="font-mono text-mono-sm text-on-surface-variant shrink-0">
-                {pos.id}
-              </span>
+              </div>
+
+              {hasVisibleParent && (
+                <div className="flex items-center justify-between gap-1 pt-1 border-t border-border-subtle/50">
+                  <span className="font-label text-[11px] text-on-surface-variant">
+                    مخرج السلك: <strong className="text-on-surface">{CONNECTOR_SIDE_SHORT_LABELS[connectorSide]}</strong>
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={`اتجاه السلك لمنصب ${pos.jobTitle}`}
+                    className="inline-flex items-center rounded-[6px] border border-border-subtle bg-surface-container-low p-0.5 gap-0.5"
+                  >
+                    {wireSides.map((item) => {
+                      const isActive = connectorSide === item.side;
+                      return (
+                        <button
+                          key={item.side}
+                          type="button"
+                          data-wire-toggle={`${pos.id}:${item.side}`}
+                          title={item.title}
+                          aria-label={`${item.title} — ${pos.jobTitle}`}
+                          aria-pressed={isActive}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChangeConnectorSide(pos.id, item.side);
+                          }}
+                          className={
+                            isActive
+                              ? 'w-5 h-5 inline-flex items-center justify-center rounded-[4px] bg-secondary text-on-secondary cursor-pointer'
+                              : 'w-5 h-5 inline-flex items-center justify-center rounded-[4px] text-on-surface-variant hover:bg-surface-container-high hover:text-primary cursor-pointer'
+                          }
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            {item.icon}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
@@ -555,12 +629,38 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     const hasChildren = children.length > 0;
     const isCollapsed = collapsedIds.has(pos.id);
 
+    const rightChildren = children.filter(
+      (c) => normalizeConnectorSide(c.connectorSide) === 'right'
+    );
+    const leftChildren = children.filter(
+      (c) => normalizeConnectorSide(c.connectorSide) === 'left'
+    );
+    const bottomChildren = children.filter(
+      (c) => normalizeConnectorSide(c.connectorSide) === 'bottom'
+    );
+
+    const hasSideChildren = (rightChildren.length > 0 || leftChildren.length > 0) && !isCollapsed;
+
     return (
       <div key={pos.id} className="flex flex-col items-center gap-12">
-        {renderCard(pos, hasChildren, children.length)}
-        {hasChildren && !isCollapsed && (
+        {hasSideChildren ? (
+          // In dir="rtl", column 1 sits on the RIGHT, column 2 is centered directly above bottomChildren, column 3 sits on the LEFT
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-x-10">
+            <div className="flex flex-col items-end gap-5">
+              {rightChildren.map((child) => renderSubtree(child))}
+            </div>
+            <div className="shrink-0">{renderCard(pos, hasChildren, children.length)}</div>
+            <div className="flex flex-col items-start gap-5">
+              {leftChildren.map((child) => renderSubtree(child))}
+            </div>
+          </div>
+        ) : (
+          renderCard(pos, hasChildren, children.length)
+        )}
+
+        {bottomChildren.length > 0 && !isCollapsed && (
           <div className="flex flex-row items-start justify-center gap-6">
-            {children.map((child) => renderSubtree(child))}
+            {bottomChildren.map((child) => renderSubtree(child))}
           </div>
         )}
       </div>
@@ -643,16 +743,36 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
             className="absolute inset-0 pointer-events-none overflow-visible"
             aria-hidden="true"
           >
-            {curves.map((curve) => (
-              <path
-                key={curve.id}
-                d={curve.d}
-                fill="none"
-                stroke="#167D78"
-                strokeOpacity={0.5}
-                strokeWidth={2}
-              />
-            ))}
+            {curves.map((curve) => {
+              const isSide = curve.side === 'right' || curve.side === 'left';
+              const strokeColor = isSide ? '#4C2A85' : '#167D78';
+              return (
+                <g key={curve.id} data-curve-side={curve.side}>
+                  <path
+                    d={curve.d}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeOpacity={isSide ? 0.72 : 0.55}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  />
+                  <circle
+                    cx={curve.startX}
+                    cy={curve.startY}
+                    r={3}
+                    fill={strokeColor}
+                    fillOpacity={0.85}
+                  />
+                  <circle
+                    cx={curve.endX}
+                    cy={curve.endY}
+                    r={3}
+                    fill={strokeColor}
+                    fillOpacity={0.85}
+                  />
+                </g>
+              );
+            })}
           </svg>
 
           {/* Tree Nodes Layer */}

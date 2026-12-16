@@ -3,6 +3,7 @@ import {
   AssignmentType,
   AuditLogEntry,
   CardOffset,
+  ConnectorSide,
   DepartmentRecord,
   EmploymentStatus,
   EntityDefinition,
@@ -13,6 +14,7 @@ import {
   PositionRecord,
   SourceStatus,
 } from '../types/org';
+import { normalizeConnectorSide } from './orgConnectors';
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 const KNOWN_ENTITIES: ReadonlySet<string> = new Set(['TRM', 'WTH', 'GRS']);
@@ -315,6 +317,7 @@ export interface FirestorePositionPayload {
   subDepartment: string;
   employmentAffiliation: string;
   orgLevel: number;
+  connectorSide: ConnectorSide;
   parentPositionId: string;
   employmentStatus: EmploymentStatus;
   assignmentType: AssignmentType;
@@ -385,6 +388,7 @@ export function buildPositionPayload(
     subDepartment: cleanSub,
     employmentAffiliation: truncateString(pos.employmentAffiliation || '', 80),
     orgLevel: normalizedOrgLevel,
+    connectorSide: normalizeConnectorSide(pos.connectorSide),
     parentPositionId: cleanParentId,
     employmentStatus,
     assignmentType,
@@ -516,6 +520,7 @@ export function hydratePositionFromFirestore(
     subDepartment: subDepartment || undefined,
     employmentAffiliation: employmentAffiliation || undefined,
     orgLevel,
+    connectorSide: normalizeConnectorSide(data.connectorSide),
     parentPositionId:
       typeof data.parentPositionId === 'string' && data.parentPositionId.trim()
         ? data.parentPositionId

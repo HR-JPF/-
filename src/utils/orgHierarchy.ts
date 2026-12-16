@@ -308,6 +308,196 @@ export function buildSubordinateDraft(params: {
     assignmentType: 'permanent',
     employmentAffiliation: '',
     orgLevel: nextLevel,
+    connectorSide: 'bottom',
     notes: '',
   };
+}
+
+export interface LevelAnalyticsMember {
+  position: PositionRecord;
+  employeeName: string | null;
+  effectiveLevel: OrgLevel;
+  parentJobTitle: string | null;
+  directChildrenCount: number;
+  subtreeCount: number;
+  isActing: boolean;
+  isVacant: boolean;
+}
+
+export interface LevelAnalyticsBucket {
+  level: OrgLevel;
+  meta: OrgLevelVisualMeta;
+  totalCount: number;
+  filledCount: number;
+  actingCount: number;
+  vacantCount: number;
+  percentage: number;
+  members: LevelAnalyticsMember[];
+}
+
+export interface LevelAnalyticsSummary {
+  totalActive: number;
+  filledCount: number;
+  actingCount: number;
+  vacantCount: number;
+  occupancyRate: number;
+  managersCount: number;
+  avgSpanOfControl: number;
+  buckets: LevelAnalyticsBucket[];
+}
+
+/**
+ * Computes real-time executive analytics across all 6 organizational levels:
+ * occupancy rate, acting/vacant breakdown, span of control, and top-down ordered
+ * member rosters for "Who is in each level".
+ */
+export function computeLevelAnalytics(
+  positions: PositionRecord[],
+  hierarchyMap: Map<string, PositionHierarchyInfo>,
+  getPersonName: (personId: string | null) => string | null
+): LevelAnalyticsSummary {
+  const activePositions = sortPositionsTopDown(
+    positions.filter((p) => !p.archived),
+    hierarchyMap
+  );
+  const posById = new Map(activePositions.map((p) => [p.id, p]));
+
+  const membersByLevel = new Map<OrgLevel, LevelAnalyticsMember[]>();
+  ORG_LEVELS.forEach((lvl) => membersByLevel.set(lvl, []));
+
+  let totalFilled = 0;
+  let totalActing = 0;
+  let totalVacant = 0;
+  let managersCount = 0;
+  let totalDirectReports = 0;
+
+  activePositions.forEach((pos) => {
+    const info = hierarchyMap.get(pos.id);
+    const effectiveLevel = info?.effectiveLevel ?? 1;
+    const isActing = pos.employmentStatus === 'acting' || pos.assignmentType === 'acting';
+    const isVacant = pos.employmentStatus === 'vacant';
+    const directChildrenCount = info?.directChildrenCount ?? 0;
+    const subtreeCount = info?.subtreeCount ?? 0;
+
+    if (isVacant) {
+      totalVacant += 1;
+    } else {
+      totalFilled += 1;
+    }
+    if (isActing) {
+      totalActing += 1;
+    }
+    if (directChildrenCount > 0) {
+      managersCount += 1;
+      totalDirectReports += directChildrenCount;
+    }
+
+    const parentPos = pos.parentPositionId ? posById.get(pos.parentPositionId) : undefined;
+    const list = membersByLevel.get(effectiveLevel) || [];
+    list.push({
+      position: pos,
+      employeeName: getPersonName(pos.personId) || pos.employeeName || null,
+      effectiveLevel,
+      parentJobTitle: parentPos ? parentPos.jobTitle : null,
+      directChildrenCount,
+      subtreeCount,
+      isActing,
+      isVacant,
+    });
+    membersByLevel.set(effectiveLevel, list);
+  });
+
+  const totalActive = activePositions.length;
+  const occupancyRate = totalActive > 0 ? Math.round((totalFilled / totalActive) * 100) : 0;
+  const avgSpanOfControl =
+    managersCount > 0 ? Number((totalDirectReports / managersCount).toFixed(1)) : 0;
+
+  const buckets: LevelAnalyticsBucket[] = ORG_LEVELS.map((level) => {
+    const members = membersByLevel.get(level) || [];
+    const vacantCount = members.filter((m) => m.isVacant).length;
+    const actingCount = members.filter((m) => m.isActing).length;
+    const filledCount = members.length - vacantCount;
+    const percentage = totalActive > 0 ? Math.round((members.length / totalActive) * 100) : 0;
+    return {
+      level,
+      meta: ORG_LEVEL_META[level],
+      totalCount: members.length,
+      filledCount,
+      actingCount,
+      vacantCount,
+      percentage,
+      members,
+    };
+  });
+
+  return {
+    totalActive,
+    filledCount: totalFilled,
+    actingCount: totalActing,
+    vacantCount: totalVacant,
+    occupancyRate,
+    managersCount,
+    avgSpanOfControl,
+    buckets,
+  };
+}
+
+/**
+ * Orders department names strictly top-down from the pyramid apex (lowest effective level,
+ * then lowest DFS sortRank of its head or highest-ranking member, then catalog sortOrder).
+ */
+export function sortDepartmentNamesTopDown(params: {
+  names: string[];
+  level: 'main' | 'sub';
+  entityDepartments: DepartmentRecord[];
+  positions: PositionRecord[];
+  hierarchyMap: Map<string, PositionHierarchyInfo>;
+}): string[] {
+  const { names, level, entityDepartments, positions, hierarchyMap } = params;
+  const uniqueNames = Array.from(new Set(names.map((n) => n.trim()).filter(Boolean)));
+  const activePositions = positions.filter((p) => !p.archived);
+
+  const metricsByName = new Map<
+    string,
+    { minLevel: number; minSortRank: number; catalogOrder: number }
+  >();
+
+  uniqueNames.forEach((name) => {
+    const catalogDept = entityDepartments.find((d) => d.level === level && d.name === name);
+    const catalogOrder = catalogDept ? catalogDept.sortOrder : 9999;
+
+    let minLevel = 99;
+    let minSortRank = 999999;
+
+    if (catalogDept?.headPositionId) {
+      const headInfo = hierarchyMap.get(catalogDept.headPositionId);
+      if (headInfo) {
+        minLevel = Math.min(minLevel, headInfo.effectiveLevel);
+        minSortRank = Math.min(minSortRank, headInfo.sortRank);
+      }
+    }
+
+    activePositions.forEach((pos) => {
+      const resolved = resolvePositionDepartments(pos, entityDepartments);
+      const matches =
+        level === 'main' ? resolved.mainDepartment === name : resolved.subDepartment === name;
+      if (!matches) return;
+      const info = hierarchyMap.get(pos.id);
+      if (info) {
+        minLevel = Math.min(minLevel, info.effectiveLevel);
+        minSortRank = Math.min(minSortRank, info.sortRank);
+      }
+    });
+
+    metricsByName.set(name, { minLevel, minSortRank, catalogOrder });
+  });
+
+  return uniqueNames.sort((a, b) => {
+    const mA = metricsByName.get(a)!;
+    const mB = metricsByName.get(b)!;
+    if (mA.minLevel !== mB.minLevel) return mA.minLevel - mB.minLevel;
+    if (mA.minSortRank !== mB.minSortRank) return mA.minSortRank - mB.minSortRank;
+    if (mA.catalogOrder !== mB.catalogOrder) return mA.catalogOrder - mB.catalogOrder;
+    return a.localeCompare(b, 'ar');
+  });
 }

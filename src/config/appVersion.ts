@@ -9,8 +9,9 @@
  * - 2.0: 6-level official hierarchy with color coding, top-down tree ordering, direct subordinate (+) creation, acting/vacant highlights
  * - 2.1: Added header platform version badge next to last updated timestamp
  * - 2.2: Added interactive acting (المكلف) count & quick-filter chip inside the employment affiliation analytics bar
+ * - 3.0: Flexible right/left/bottom card wire routing, unified editable database tables manager, top-down pyramid filter order, executive levels analytics & roster view, and fast differential cloud saving
  */
-export const APP_VERSION = '2.2';
+export const APP_VERSION = '3.0';
 
 export type VersionBumpKind = 'minor' | 'major';
 

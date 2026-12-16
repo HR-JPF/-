@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AffiliationRecord,
   AssignmentType,
+  ConnectorSide,
   DepartmentRecord,
   EmploymentStatus,
   EntityId,
@@ -10,6 +11,7 @@ import {
   PersonRecord,
   PositionRecord,
 } from '../types/org';
+import { CONNECTOR_SIDE_LABELS, normalizeConnectorSide } from '../utils/orgConnectors';
 import {
   generateUniquePositionId,
   getDepartmentReportingOptions,
@@ -51,6 +53,7 @@ interface PositionModalProps {
     assignmentType: AssignmentType;
     employmentAffiliation: string;
     orgLevel?: OrgLevel;
+    connectorSide: ConnectorSide;
     notes: string;
     reason: string;
   }) => void;
@@ -106,6 +109,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   const [assignmentType, setAssignmentType] = useState<AssignmentType>('permanent');
   const [employmentAffiliation, setEmploymentAffiliation] = useState('');
   const [orgLevelValue, setOrgLevelValue] = useState<string>('AUTO');
+  const [connectorSide, setConnectorSide] = useState<ConnectorSide>('bottom');
   const [notes, setNotes] = useState('');
   const [reason, setReason] = useState('');
 
@@ -198,6 +202,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setAssignmentType(cloneDraft.assignmentType || 'permanent');
       setEmploymentAffiliation(cloneDraft.employmentAffiliation || '');
       setOrgLevelValue(cloneDraft.orgLevel ? String(cloneDraft.orgLevel) : 'AUTO');
+      setConnectorSide(normalizeConnectorSide(cloneDraft.connectorSide));
       setNotes(cloneDraft.notes || '');
     } else if (mode === 'add') {
       const defaultMain = mainDepartments[0]?.name || '';
@@ -221,6 +226,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setAssignmentType('permanent');
       setEmploymentAffiliation('');
       setOrgLevelValue('AUTO');
+      setConnectorSide('bottom');
       setNotes('');
     } else if (editingPosition) {
       const resolved = resolvePositionDepartments(editingPosition, entityDepartments);
@@ -234,6 +240,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setAssignmentType(editingPosition.assignmentType || 'permanent');
       setEmploymentAffiliation((editingPosition.employmentAffiliation || '').trim());
       setOrgLevelValue(editingPosition.orgLevel ? String(editingPosition.orgLevel) : 'AUTO');
+      setConnectorSide(normalizeConnectorSide(editingPosition.connectorSide));
       setNotes(editingPosition.notes || '');
     }
     // Only re-initialize when opening or switching target position/clone draft
@@ -398,6 +405,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       assignmentType,
       employmentAffiliation: employmentAffiliation.trim(),
       orgLevel: explicitOrgLevel,
+      connectorSide,
       notes: notes.trim(),
       reason: reason.trim() || 'تعديل إداري',
     });
@@ -744,6 +752,23 @@ export const PositionModal: React.FC<PositionModalProps> = ({
                   {ORG_LEVEL_META[lvl].label}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* Wire Connector Direction (Bottom / Right / Left) */}
+          <div className="md:col-span-2">
+            <label htmlFor="pos-connector-side" className="block font-label text-label-sm text-on-surface mb-1">
+              اتجاه خروج السلك من البطاقة الأم (أسفل / يمين / يسار)
+            </label>
+            <select
+              id="pos-connector-side"
+              value={connectorSide}
+              onChange={(e) => setConnectorSide(e.target.value as ConnectorSide)}
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="bottom">{CONNECTOR_SIDE_LABELS.bottom}</option>
+              <option value="right">{CONNECTOR_SIDE_LABELS.right}</option>
+              <option value="left">{CONNECTOR_SIDE_LABELS.left}</option>
             </select>
           </div>
 

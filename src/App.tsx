@@ -5,6 +5,7 @@ import { EmployeeListView } from './components/EmployeeListView';
 import { EntityEditModal } from './components/EntityEditModal';
 import { Header } from './components/Header';
 import { JsonModal } from './components/JsonModal';
+import { LevelsAnalyticsView } from './components/LevelsAnalyticsView';
 import { OrgChartCanvas } from './components/OrgChartCanvas';
 import { PersonsModal } from './components/PersonsModal';
 import { PositionModal } from './components/PositionModal';
@@ -15,11 +16,15 @@ import {
   deleteAffiliationFromCloud,
   deleteDepartmentFromCloud,
   deleteJobTitleFromCloud,
+  deletePersonFromCloud,
   saveAffiliationToCloud,
   saveDepartmentToCloud,
+  saveEntityMetadataToCloud,
   saveEntityTreeToCloud,
   saveJobTitleToCloud,
+  saveSinglePositionToCloud,
   subscribeOrgCloudData,
+  updatePersonInCloud,
 } from './services/orgFirestore';
 import {
   AffiliationFilter,
@@ -27,6 +32,7 @@ import {
   AssignmentType,
   AuditLogEntry,
   CardOffset,
+  ConnectorSide,
   DepartmentRecord,
   DisplayMode,
   EmploymentStatus,
@@ -53,9 +59,16 @@ import {
   resolvePositionDepartments,
 } from './utils/orgCatalogs';
 import {
+  serializeDepartmentForDiff,
+  serializePositionForDiff,
+} from './utils/orgCloudDiff';
+import { CONNECTOR_SIDE_SHORT_LABELS } from './utils/orgConnectors';
+import {
   buildSubordinateDraft,
   computeHierarchyMap,
+  computeLevelAnalytics,
   matchesLevelFilter,
+  sortDepartmentNamesTopDown,
   sortPositionsTopDown,
 } from './utils/orgHierarchy';
 import {
@@ -160,16 +173,26 @@ export default function App() {
   const [roleScope, setRoleScope] = useState<RoleScope>('ADMIN_ALL');
   const [isSaving, setIsSaving] = useState(false);
 
-  // Track cloud document IDs so batch saves sync cleanly with Firestore
+  // Track cloud document IDs & content signatures so saves only transmit modified documents
   const cloudPositionIdsRef = useRef<Record<EntityId, Set<string>>>({
     TRM: new Set(),
     WTH: new Set(),
     GRS: new Set(),
   });
+  const cloudPositionSignaturesRef = useRef<Record<EntityId, Map<string, string>>>({
+    TRM: new Map(),
+    WTH: new Map(),
+    GRS: new Map(),
+  });
   const cloudDepartmentIdsRef = useRef<Record<EntityId, Set<string>>>({
     TRM: new Set(),
     WTH: new Set(),
     GRS: new Set(),
+  });
+  const cloudDepartmentSignaturesRef = useRef<Record<EntityId, Map<string, string>>>({
+    TRM: new Map(),
+    WTH: new Map(),
+    GRS: new Map(),
   });
   const cloudJobTitleIdsRef = useRef<Set<string>>(new Set());
   const cloudAffiliationIdsRef = useRef<Set<string>>(new Set());
@@ -242,6 +265,9 @@ export default function App() {
       },
       onEntityDepartments: ({ entityId, departments, departmentIds }) => {
         cloudDepartmentIdsRef.current[entityId] = departmentIds;
+        const deptSigMap = new Map<string, string>();
+        departments.forEach((d) => deptSigMap.set(d.id, serializeDepartmentForDiff(d)));
+        cloudDepartmentSignaturesRef.current[entityId] = deptSigMap;
         if (departmentIds.size === 0) return;
         setStore((prev) => {
           const nextStore: PersistedStore = {
@@ -257,6 +283,9 @@ export default function App() {
       },
       onEntityPositions: ({ entityId, positions, offsets, positionIds }) => {
         cloudPositionIdsRef.current[entityId] = positionIds;
+        const posSigMap = new Map<string, string>();
+        positions.forEach((p) => posSigMap.set(p.id, serializePositionForDiff(p, offsets[p.id])));
+        cloudPositionSignaturesRef.current[entityId] = posSigMap;
         if (positionIds.size === 0) return;
         if (dirtyEntitiesRef.current.has(entityId)) return;
         setStore((prev) => {
@@ -408,32 +437,28 @@ export default function App() {
     [activeEntityPositions]
   );
 
-  // Ordered Main Departments for cascading filter & focus view
+  // Ordered Main Departments strictly top-down from pyramid apex (Executive -> 5 main depts -> rest)
   const activeMainDepartments = useMemo(() => {
-    const ordered: string[] = [];
-    const seen = new Set<string>();
+    const rawNames: string[] = [];
     activeEntityDepartments
       .filter((d) => d.level === 'main')
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'))
-      .forEach((d) => {
-        if (!seen.has(d.name)) {
-          seen.add(d.name);
-          ordered.push(d.name);
-        }
-      });
+      .forEach((d) => rawNames.push(d.name));
     activeEntityPositions
       .filter((p) => !p.archived)
       .forEach((p) => {
         const resolved = resolvePositionDepartments(p, activeEntityDepartments);
-        if (resolved.mainDepartment && !seen.has(resolved.mainDepartment)) {
-          seen.add(resolved.mainDepartment);
-          ordered.push(resolved.mainDepartment);
-        }
+        if (resolved.mainDepartment) rawNames.push(resolved.mainDepartment);
       });
-    return ordered;
-  }, [activeEntityDepartments, activeEntityPositions]);
+    return sortDepartmentNamesTopDown({
+      names: rawNames,
+      level: 'main',
+      entityDepartments: activeEntityDepartments,
+      positions: activeEntityPositions,
+      hierarchyMap: activeHierarchyMap,
+    });
+  }, [activeEntityDepartments, activeEntityPositions, activeHierarchyMap]);
 
-  // Sub-Departments cascading from mainDepartmentFilter
+  // Sub-Departments cascading from mainDepartmentFilter, strictly ordered top-down
   const activeSubDepartments = useMemo(() => {
     const selectedMain =
       mainDepartmentFilter !== 'ALL'
@@ -442,24 +467,15 @@ export default function App() {
           )
         : null;
 
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-
+    const rawNames: string[] = [];
     activeEntityDepartments
       .filter((d) => {
         if (d.level !== 'sub') return false;
         if (mainDepartmentFilter === 'ALL') return true;
         return selectedMain ? d.parentDepartmentId === selectedMain.id : false;
       })
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'))
-      .forEach((d) => {
-        if (!seen.has(d.name)) {
-          seen.add(d.name);
-          ordered.push(d.name);
-        }
-      });
+      .forEach((d) => rawNames.push(d.name));
 
-    // Include any subDepartment recorded on positions under the active main filter
     activeEntityPositions
       .filter((p) => !p.archived)
       .forEach((p) => {
@@ -471,14 +487,17 @@ export default function App() {
         ) {
           return;
         }
-        if (!seen.has(resolved.subDepartment)) {
-          seen.add(resolved.subDepartment);
-          ordered.push(resolved.subDepartment);
-        }
+        rawNames.push(resolved.subDepartment);
       });
 
-    return ordered;
-  }, [activeEntityDepartments, activeEntityPositions, mainDepartmentFilter]);
+    return sortDepartmentNamesTopDown({
+      names: rawNames,
+      level: 'sub',
+      entityDepartments: activeEntityDepartments,
+      positions: activeEntityPositions,
+      hierarchyMap: activeHierarchyMap,
+    });
+  }, [activeEntityDepartments, activeEntityPositions, activeHierarchyMap, mainDepartmentFilter]);
 
   const resolvedFocusDepartment = useMemo(() => {
     if (focusDepartment && activeMainDepartments.includes(focusDepartment)) {
@@ -529,6 +548,54 @@ export default function App() {
     () => computeAffiliationBreakdown(scopedPositionsForAffiliation, store.affiliations),
     [scopedPositionsForAffiliation, store.affiliations]
   );
+
+  // Real-time 6-Level Executive Analytics (respects active department/affiliation/status/search filters except levelFilter itself)
+  const levelAnalytics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const scopedForLevels = activeEntityPositions.filter((pos) => {
+      if (pos.archived) return false;
+      if (statusFilter === 'acting') {
+        if (!isActingPosition(pos)) return false;
+      } else if (statusFilter !== 'ACTIVE_ALL' && statusFilter !== 'ARCHIVED' && pos.employmentStatus !== statusFilter) {
+        return false;
+      }
+      const resolved = resolvePositionDepartments(pos, activeEntityDepartments);
+      if (mainDepartmentFilter !== 'ALL' && resolved.mainDepartment !== mainDepartmentFilter) {
+        return false;
+      }
+      if (subDepartmentFilter !== 'ALL' && resolved.subDepartment !== subDepartmentFilter) {
+        return false;
+      }
+      if (!matchesAffiliationFilter(pos, affiliationFilter)) {
+        return false;
+      }
+      if (q) {
+        const pName = (getPersonName(pos.personId) || '').toLowerCase();
+        const affName = (pos.employmentAffiliation || '').toLowerCase();
+        const match =
+          pos.id.toLowerCase().includes(q) ||
+          pos.jobTitle.toLowerCase().includes(q) ||
+          pos.department.toLowerCase().includes(q) ||
+          resolved.mainDepartment.toLowerCase().includes(q) ||
+          resolved.subDepartment.toLowerCase().includes(q) ||
+          affName.includes(q) ||
+          pName.includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+    return computeLevelAnalytics(scopedForLevels, activeHierarchyMap, getPersonName);
+  }, [
+    activeEntityPositions,
+    activeEntityDepartments,
+    activeHierarchyMap,
+    statusFilter,
+    mainDepartmentFilter,
+    subDepartmentFilter,
+    affiliationFilter,
+    searchQuery,
+    getPersonName,
+  ]);
 
   const activeAffiliationOptions = useMemo(() => {
     const ordered: string[] = [];
@@ -734,7 +801,7 @@ export default function App() {
 
     setIsSaving(true);
     try {
-      await saveEntityTreeToCloud({
+      const saveResult = await saveEntityTreeToCloud({
         entity: activeEntity,
         positions: entityPositions,
         departments: entityDepartments,
@@ -748,9 +815,21 @@ export default function App() {
         existingCloudJobTitleIds: cloudJobTitleIdsRef.current,
         existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
         existingCloudPersonIds: cloudPersonIdsRef.current,
+        cloudPositionSignatures: cloudPositionSignaturesRef.current[activeEntityId],
+        cloudDepartmentSignatures: cloudDepartmentSignaturesRef.current[activeEntityId],
         auditEntry: entry,
         uid: roleScope,
       });
+
+      // Refresh cached cloud signatures immediately after differential commit
+      const nextPosSigMap = new Map<string, string>();
+      entityPositions.forEach((p) =>
+        nextPosSigMap.set(p.id, serializePositionForDiff(p, entityOffsets[p.id]))
+      );
+      cloudPositionSignaturesRef.current[activeEntityId] = nextPosSigMap;
+      const nextDeptSigMap = new Map<string, string>();
+      entityDepartments.forEach((d) => nextDeptSigMap.set(d.id, serializeDepartmentForDiff(d)));
+      cloudDepartmentSignaturesRef.current[activeEntityId] = nextDeptSigMap;
 
       const nextStore: PersistedStore = {
         ...store,
@@ -760,7 +839,15 @@ export default function App() {
       persistStore(nextStore);
       setStore(nextStore);
       setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
-      showToast(`تم حفظ تعديلات شجرة "${activeEntity.name}" في قاعدة البيانات السحابية بنجاح.`);
+      const changedCount =
+        saveResult.writtenPositions +
+        saveResult.deletedPositions +
+        saveResult.writtenDepartments;
+      showToast(
+        changedCount > 0
+          ? `تم حفظ ${changedCount} تعديل في "${activeEntity.name}" بسرعة فائقة.`
+          : `تم اعتماد حالة "${activeEntity.name}" في قاعدة البيانات السحابية بنجاح.`
+      );
     } catch {
       showToast('تعذر حفظ التعديلات في قاعدة البيانات السحابية. تحقق من اتصال الإنترنت.', 'error');
     } finally {
@@ -807,20 +894,9 @@ export default function App() {
 
     setIsSaving(true);
     try {
-      await saveEntityTreeToCloud({
+      await saveEntityMetadataToCloud({
         entity: updatedEntity,
-        positions: store.positionsByEntity[activeEntityId] || [],
-        departments: store.departmentsByEntity[activeEntityId] || [],
-        jobTitles: store.jobTitles,
-        affiliations: store.affiliations,
-        offsets: store.cardOffsetsByEntity[activeEntityId] || {},
         collapsedIds: store.collapsedIdsByEntity[activeEntityId] || [],
-        persons: store.persons,
-        existingCloudPositionIds: cloudPositionIdsRef.current[activeEntityId],
-        existingCloudDepartmentIds: cloudDepartmentIdsRef.current[activeEntityId],
-        existingCloudJobTitleIds: cloudJobTitleIdsRef.current,
-        existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
-        existingCloudPersonIds: cloudPersonIdsRef.current,
         auditEntry: entry,
         uid: roleScope,
       });
@@ -833,9 +909,8 @@ export default function App() {
       };
       setStore(nextStore);
       persistStore(nextStore);
-      setDirtyEntities((prev) => clearEntityDirty(prev, activeEntityId));
       setEntityEditModalOpen(false);
-      showToast(`تم حفظ تعديل بيانات "${updatedEntity.name}" في قاعدة البيانات السحابية بنجاح.`);
+      showToast(`تم حفظ تعديل بيانات "${updatedEntity.name}" بنجاح.`);
     } catch {
       showToast('تعذر حفظ تعديل بيانات الشركة في قاعدة البيانات السحابية.', 'error');
     } finally {
@@ -970,6 +1045,86 @@ export default function App() {
     });
   };
 
+  const handleChangeConnectorSide = (posId: string, side: ConnectorSide) => {
+    if (!canEditActiveEntity()) {
+      notifyEditBlocked();
+      return;
+    }
+    const existing = activeEntityPositions.find((p) => p.id === posId);
+    if (!existing) return;
+    const beforeSide = existing.connectorSide || 'bottom';
+    if (beforeSide === side) return;
+
+    setStore((prev) => {
+      const nextOffsets = { ...(prev.cardOffsetsByEntity[activeEntityId] || {}) };
+      delete nextOffsets[posId];
+      return {
+        ...prev,
+        positionsByEntity: {
+          ...prev.positionsByEntity,
+          [activeEntityId]: prev.positionsByEntity[activeEntityId].map((p) =>
+            p.id === posId ? { ...p, connectorSide: side } : p
+          ),
+        },
+        cardOffsetsByEntity: {
+          ...prev.cardOffsetsByEntity,
+          [activeEntityId]: nextOffsets,
+        },
+      };
+    });
+    setDirtyEntities((prev) => markEntityDirty(prev, activeEntityId));
+    showToast(
+      `تم تغيير مخرج السلك إلى "${CONNECTOR_SIDE_SHORT_LABELS[side]}" — اضغط "حفظ تعديلات الشجرة" لاعتماد الحفظ.`
+    );
+  };
+
+  const handleQuickUpdatePosition = async (updatedPos: PositionRecord): Promise<void> => {
+    if (!canEditActiveEntity()) {
+      notifyEditBlocked();
+      return;
+    }
+    const before = activeEntityPositions.find((p) => p.id === updatedPos.id) || null;
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'تحديث سريع لمنصب من جدول قاعدة البيانات',
+      updatedPos.id,
+      before,
+      updatedPos,
+      'تعديل مباشر من إدارة الجداول'
+    );
+    try {
+      const offset = (store.cardOffsetsByEntity[activeEntityId] || {})[updatedPos.id];
+      await saveSinglePositionToCloud({
+        entity: activeEntity,
+        collapsedIds: store.collapsedIdsByEntity[activeEntityId] || [],
+        position: updatedPos,
+        offset,
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      cloudPositionSignaturesRef.current[activeEntityId].set(
+        updatedPos.id,
+        serializePositionForDiff(updatedPos, offset)
+      );
+      const nextStore: PersistedStore = {
+        ...store,
+        positionsByEntity: {
+          ...store.positionsByEntity,
+          [activeEntityId]: activeEntityPositions.map((p) =>
+            p.id === updatedPos.id ? updatedPos : p
+          ),
+        },
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تم حفظ تعديل "${updatedPos.jobTitle}" فورياً.`);
+    } catch {
+      showToast('تعذر حفظ تعديل المنصب في قاعدة البيانات السحابية.', 'error');
+    }
+  };
+
   const handleSavePosition = (data: {
     mode: 'add' | 'edit';
     id: string;
@@ -983,6 +1138,7 @@ export default function App() {
     assignmentType: AssignmentType;
     employmentAffiliation: string;
     orgLevel?: OrgLevel;
+    connectorSide: ConnectorSide;
     notes: string;
     reason: string;
   }) => {
@@ -1002,6 +1158,7 @@ export default function App() {
         subDepartment: data.subDepartment,
         employmentAffiliation: data.employmentAffiliation || undefined,
         orgLevel: data.orgLevel,
+        connectorSide: data.connectorSide,
         parentPositionId: data.parentPositionId,
         employmentStatus: data.employmentStatus,
         assignmentType: data.assignmentType,
@@ -1047,6 +1204,7 @@ export default function App() {
         subDepartment: data.subDepartment,
         employmentAffiliation: data.employmentAffiliation || undefined,
         orgLevel: data.orgLevel,
+        connectorSide: data.connectorSide,
         jobTitle: data.jobTitle,
         parentPositionId: data.parentPositionId,
         personId: data.personId,
@@ -1525,6 +1683,49 @@ export default function App() {
     }
   };
 
+  const handleUpdateJobTitle = async (updatedJobTitle: JobTitleRecord): Promise<void> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return;
+    }
+    const cleanTitle = updatedJobTitle.title.trim();
+    if (!cleanTitle) return;
+    const before = store.jobTitles.find((jt) => jt.id === updatedJobTitle.id) || null;
+    const nextRecord: JobTitleRecord = { ...updatedJobTitle, title: cleanTitle };
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'تعديل مسمى وظيفي مرجعي',
+      nextRecord.id,
+      before,
+      nextRecord,
+      'تحديث جدول المسميات الوظيفية',
+      'ALL'
+    );
+    try {
+      await saveJobTitleToCloud({
+        jobTitle: nextRecord,
+        allJobTitles: store.jobTitles,
+        existingCloudJobTitleIds: cloudJobTitleIdsRef.current,
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      const nextTitles = store.jobTitles
+        .map((jt) => (jt.id === nextRecord.id ? nextRecord : jt))
+        .sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+      const nextStore: PersistedStore = {
+        ...store,
+        jobTitles: nextTitles,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تم تحديث المسمى الوظيفي إلى "${cleanTitle}".`);
+    } catch {
+      showToast('تعذر تحديث المسمى الوظيفي في قاعدة البيانات السحابية.', 'error');
+    }
+  };
+
   const handleDeleteJobTitle = async (titleId: string): Promise<void> => {
     if (roleScope === 'VIEWER') {
       notifyEditBlocked();
@@ -1623,6 +1824,49 @@ export default function App() {
     }
   };
 
+  const handleUpdateAffiliation = async (updatedAff: AffiliationRecord): Promise<void> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return;
+    }
+    const cleanName = updatedAff.name.trim();
+    if (!cleanName) return;
+    const before = store.affiliations.find((a) => a.id === updatedAff.id) || null;
+    const nextRecord: AffiliationRecord = { ...updatedAff, name: cleanName };
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'تعديل جهة توظيف / برنامج',
+      nextRecord.id,
+      before,
+      nextRecord,
+      'تحديث جدول جهات التوظيف',
+      'ALL'
+    );
+    try {
+      await saveAffiliationToCloud({
+        affiliation: nextRecord,
+        allAffiliations: store.affiliations,
+        existingCloudAffiliationIds: cloudAffiliationIdsRef.current,
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      const nextAffiliations = store.affiliations
+        .map((a) => (a.id === nextRecord.id ? nextRecord : a))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+      const nextStore: PersistedStore = {
+        ...store,
+        affiliations: nextAffiliations,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تم تحديث جهة التوظيف "${cleanName}".`);
+    } catch {
+      showToast('تعذر تحديث جهة التوظيف في قاعدة البيانات السحابية.', 'error');
+    }
+  };
+
   const handleDeleteAffiliation = async (affiliationId: string): Promise<void> => {
     if (roleScope === 'VIEWER') {
       notifyEditBlocked();
@@ -1713,6 +1957,131 @@ export default function App() {
     } catch {
       showToast('تعذر حفظ الموظف في قاعدة البيانات السحابية.', 'error');
       return null;
+    }
+  };
+
+  const handleUpdatePerson = async (personId: string, fullName: string): Promise<void> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return;
+    }
+    const cleanName = fullName.trim();
+    if (!cleanName) return;
+    const before = store.persons.find((p) => p.id === personId);
+    if (!before || before.fullName === cleanName) return;
+
+    const updatedPerson: PersonRecord = { ...before, fullName: cleanName };
+    const linkedPositionsToSync: {
+      entityId: EntityId;
+      position: PositionRecord;
+      offset?: CardOffset;
+    }[] = [];
+
+    const nextPositionsByEntity: Record<EntityId, PositionRecord[]> = {
+      TRM: store.positionsByEntity.TRM,
+      WTH: store.positionsByEntity.WTH,
+      GRS: store.positionsByEntity.GRS,
+    };
+
+    (Object.keys(store.positionsByEntity) as EntityId[]).forEach((eid) => {
+      let changed = false;
+      const updatedList = store.positionsByEntity[eid].map((pos) => {
+        if (pos.personId === personId) {
+          changed = true;
+          const updatedPos: PositionRecord = { ...pos, employeeName: cleanName };
+          linkedPositionsToSync.push({
+            entityId: eid,
+            position: updatedPos,
+            offset: (store.cardOffsetsByEntity[eid] || {})[pos.id],
+          });
+          return updatedPos;
+        }
+        return pos;
+      });
+      if (changed) {
+        nextPositionsByEntity[eid] = updatedList;
+      }
+    });
+
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'تعديل اسم موظف في قاعدة البيانات',
+      personId,
+      before,
+      updatedPerson,
+      'تعديل مباشر من جدول الموظفين',
+      'ALL'
+    );
+
+    try {
+      await updatePersonInCloud({
+        person: updatedPerson,
+        linkedPositionsToSync,
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      linkedPositionsToSync.forEach(({ entityId, position, offset }) => {
+        cloudPositionSignaturesRef.current[entityId].set(
+          position.id,
+          serializePositionForDiff(position, offset)
+        );
+      });
+      const nextStore: PersistedStore = {
+        ...store,
+        persons: store.persons.map((p) => (p.id === personId ? updatedPerson : p)),
+        positionsByEntity: nextPositionsByEntity,
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تم تحديث اسم الموظف إلى "${cleanName}" وتعميمه على جميع بطاقاته.`);
+    } catch {
+      showToast('تعذر تحديث اسم الموظف في قاعدة البيانات السحابية.', 'error');
+    }
+  };
+
+  const handleDeletePerson = async (personId: string): Promise<void> => {
+    if (roleScope === 'VIEWER') {
+      notifyEditBlocked();
+      return;
+    }
+    const held = getPersonPositions(personId);
+    if (held.length > 0) {
+      showToast('لا يمكن حذف موظف مرتبط بمنصب نشط. افصله من المنصب أولاً.', 'error');
+      return;
+    }
+    const target = store.persons.find((p) => p.id === personId);
+    if (!target) return;
+
+    const { entry, logs, timestamp } = createAuditEntry(
+      store.auditLogs,
+      'حذف ملف شخص غير مرتبط',
+      personId,
+      target,
+      null,
+      'تنظيف سجل الموظفين',
+      'ALL'
+    );
+
+    try {
+      await deletePersonFromCloud({
+        personId,
+        existsInCloud: cloudPersonIdsRef.current.has(personId),
+        auditEntry: entry,
+        uid: roleScope,
+      });
+      const nextStore: PersistedStore = {
+        ...store,
+        persons: store.persons.filter((p) => p.id !== personId),
+        auditLogs: logs,
+        lastUpdated: timestamp,
+      };
+      setStore(nextStore);
+      persistStore(nextStore);
+      showToast(`تم حذف "${target.fullName}" من سجل الموظفين.`);
+    } catch {
+      showToast('تعذر حذف الموظف من قاعدة البيانات السحابية.', 'error');
     }
   };
 
@@ -1825,6 +2194,10 @@ export default function App() {
           onToggleActingFilter={() =>
             handleStatusFilterChange(statusFilter === 'acting' ? 'ACTIVE_ALL' : 'acting')
           }
+          levelAnalytics={levelAnalytics}
+          levelFilter={levelFilter}
+          onSelectLevelFilter={handleLevelFilterChange}
+          onOpenLevelsAnalytics={() => setDisplayMode('levels-analytics')}
         />
 
         <Toolbar
@@ -1858,12 +2231,37 @@ export default function App() {
             setJsonModalState({ open: true, mode: 'import' });
           }}
           onPrint={() => window.print()}
+          hasActiveFilters={hasActiveFilters}
+          onClearFilters={handleClearAllFilters}
         />
       </div>
 
       {/* Main Content Viewport (independent scrolling/panning below the fixed top shell) */}
       <main className="flex-1 min-h-0 relative flex flex-col overflow-hidden print:overflow-visible">
-        {displayMode === 'employee-list' ? (
+        {displayMode === 'levels-analytics' ? (
+          <LevelsAnalyticsView
+            entityName={activeEntity.name}
+            summary={levelAnalytics}
+            entityDepartments={activeEntityDepartments}
+            levelFilter={levelFilter}
+            onSelectLevelFilter={handleLevelFilterChange}
+            onSelectStatusActing={() =>
+              handleStatusFilterChange(statusFilter === 'acting' ? 'ACTIVE_ALL' : 'acting')
+            }
+            onSelectStatusVacant={() =>
+              handleStatusFilterChange(statusFilter === 'vacant' ? 'ACTIVE_ALL' : 'vacant')
+            }
+            onEditPosition={handleOpenEditPosition}
+            onAddSubordinate={handleAddSubordinate}
+            onJumpToChartWithLevel={(lvl) => {
+              setLevelFilter(lvl);
+              setDisplayMode('full-chart');
+              setResetSignal((s) => s + 1);
+            }}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={handleClearAllFilters}
+          />
+        ) : displayMode === 'employee-list' ? (
           <EmployeeListView
             filteredPositions={filteredPositions}
             allEntityPositions={activeEntityPositions}
@@ -1938,6 +2336,7 @@ export default function App() {
             onEditPosition={handleOpenEditPosition}
             onClonePosition={handleClonePosition}
             onAddSubordinate={handleAddSubordinate}
+            onChangeConnectorSide={handleChangeConnectorSide}
             onOpenDepartmentTree={handleOpenDepartmentTree}
             getPersonName={getPersonName}
             getPersonPositions={getPersonPositions}
@@ -1987,15 +2386,25 @@ export default function App() {
         departments={activeEntityDepartments}
         jobTitles={store.jobTitles}
         affiliations={store.affiliations}
+        persons={store.persons}
         positions={activeEntityPositions}
         hierarchyMap={activeHierarchyMap}
+        getPersonPositions={getPersonPositions}
+        getPersonName={getPersonName}
         onAddDepartment={handleAddDepartment}
         onUpdateDepartment={handleUpdateDepartment}
         onDeleteDepartment={handleDeleteDepartment}
         onAddJobTitle={handleAddJobTitle}
+        onUpdateJobTitle={handleUpdateJobTitle}
         onDeleteJobTitle={handleDeleteJobTitle}
         onAddAffiliation={handleAddAffiliation}
+        onUpdateAffiliation={handleUpdateAffiliation}
         onDeleteAffiliation={handleDeleteAffiliation}
+        onAddPerson={handleAddPerson}
+        onUpdatePerson={handleUpdatePerson}
+        onDeletePerson={handleDeletePerson}
+        onQuickUpdatePosition={handleQuickUpdatePosition}
+        onOpenPositionEditor={handleOpenEditPosition}
         onClose={() => setCatalogsModalOpen(false)}
       />
 
@@ -2011,6 +2420,8 @@ export default function App() {
         persons={store.persons}
         getPersonPositions={getPersonPositions}
         onAddPerson={handleAddPerson}
+        onUpdatePerson={handleUpdatePerson}
+        onDeletePerson={handleDeletePerson}
         onClose={() => setPersonsModalOpen(false)}
       />
 
@@ -2032,7 +2443,7 @@ export default function App() {
       {/* Toast Notification Container */}
       <div
         id="toast-container"
-        className="fixed bottom-20 right-5 z-50 flex flex-col gap-2 pointer-events-none"
+        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"
       >
         {toasts.map((toast) => (
           <div

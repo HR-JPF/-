@@ -97,7 +97,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
-          'mainDepartment', 'subDepartment', 'employmentAffiliation', 'orgLevel',
+          'mainDepartment', 'subDepartment', 'employmentAffiliation', 'orgLevel', 'connectorSide',
           'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus',
           'notes', 'archived', 'offsetX', 'offsetY', 'isPublic', 'updatedAt', 'updatedBy'
         ])
@@ -112,6 +112,7 @@ service cloud.firestore {
         && data.subDepartment is string && data.subDepartment.size() <= 120
         && (!('employmentAffiliation' in data) || (data.employmentAffiliation is string && data.employmentAffiliation.size() <= 80))
         && (!('orgLevel' in data) || (data.orgLevel is number && data.orgLevel >= 0 && data.orgLevel <= 6))
+        && (!('connectorSide' in data) || (data.connectorSide is string && data.connectorSide in ['bottom', 'right', 'left']))
         && data.parentPositionId is string && data.parentPositionId.size() <= 64 && (data.parentPositionId == '' || isValidId(data.parentPositionId))
         && data.employmentStatus is string && data.employmentStatus in ['active', 'acting', 'vacant', 'unconfirmed', 'temporarily_suspended']
         && data.assignmentType is string && data.assignmentType in ['permanent', 'acting', 'delegated', 'temporary']
@@ -216,7 +217,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/entities/$(entityId))
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'personId', 'employeeName', 'jobTitle', 'department', 'mainDepartment', 'subDepartment',
-            'employmentAffiliation', 'orgLevel',
+            'employmentAffiliation', 'orgLevel', 'connectorSide',
             'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
             'offsetX', 'offsetY', 'updatedAt', 'updatedBy'
           ]);
@@ -259,7 +260,7 @@ service cloud.firestore {
       allow delete: if isValidId(affiliationId);
     }
 
-    // Collection 3: Independent Persons Registry (Append-Only)
+    // Collection 3: Independent Persons Registry (Editable from Database Tables Manager)
     match /persons/{personId} {
       allow get: if isValidId(personId) && existing().isPublic == true;
       allow list: if existing().isPublic == true;
@@ -267,8 +268,12 @@ service cloud.firestore {
       allow create: if isValidId(personId)
         && isValidPerson(incoming(), personId);
 
-      allow update: if false;
-      allow delete: if false;
+      allow update: if isValidId(personId)
+        && isValidPerson(incoming(), personId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'createdAt', 'createdBy']);
+
+      allow delete: if isValidId(personId);
     }
 
     // Collection 4: Immutable Audit Log (Append-Only)

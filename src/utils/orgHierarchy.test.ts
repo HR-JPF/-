@@ -4,11 +4,13 @@ import { DepartmentRecord, PositionRecord } from '../types/org';
 import {
   buildSubordinateDraft,
   computeHierarchyMap,
+  computeLevelAnalytics,
   getPositionsAtLevel,
   isDescendantOrSelf,
   matchesLevelFilter,
   ORG_LEVELS,
   ORG_LEVEL_META,
+  sortDepartmentNamesTopDown,
   sortPositionsTopDown,
 } from './orgHierarchy';
 
@@ -153,4 +155,75 @@ test('buildSubordinateDraft links directly under clicked card and increments org
   assert.equal(ORG_LEVEL_META[2].colorName, 'موف');
   assert.equal(ORG_LEVEL_META[3].colorName, 'زيتي');
   assert.equal(ORG_LEVEL_META[4].colorName, 'أبيض');
+});
+
+test('computeLevelAnalytics calculates occupancy, span of control, and per-level rosters', () => {
+  const positions: PositionRecord[] = [
+    makePos({ id: 'CEO', jobTitle: 'الرئيس التنفيذي', personId: 'P1', parentPositionId: null }),
+    makePos({
+      id: 'ASST',
+      jobTitle: 'مساعد الرئيس',
+      personId: 'P2',
+      parentPositionId: 'CEO',
+      employmentStatus: 'acting',
+      assignmentType: 'acting',
+    }),
+    makePos({
+      id: 'FIN',
+      jobTitle: 'المدير المالي',
+      personId: null,
+      parentPositionId: 'CEO',
+      employmentStatus: 'vacant',
+    }),
+    makePos({
+      id: 'ACC',
+      jobTitle: 'محاسب',
+      personId: 'P3',
+      parentPositionId: 'FIN',
+    }),
+  ];
+  const map = computeHierarchyMap(positions);
+  const names: Record<string, string> = { P1: 'أحمد', P2: 'سارة', P3: 'خالد' };
+  const summary = computeLevelAnalytics(positions, map, (id) => (id ? names[id] || null : null));
+
+  assert.equal(summary.totalActive, 4);
+  assert.equal(summary.filledCount, 3);
+  assert.equal(summary.actingCount, 1);
+  assert.equal(summary.vacantCount, 1);
+  assert.equal(summary.occupancyRate, 75);
+  assert.equal(summary.managersCount, 2); // CEO (2 reports), FIN (1 report)
+  assert.equal(summary.avgSpanOfControl, 1.5);
+  assert.equal(summary.buckets[0].totalCount, 1);
+  assert.equal(summary.buckets[1].totalCount, 2);
+  assert.equal(summary.buckets[2].totalCount, 1);
+  assert.equal(summary.buckets[0].members[0].employeeName, 'أحمد');
+});
+
+test('sortDepartmentNamesTopDown places apex executive department before lower departments', () => {
+  const positions: PositionRecord[] = [
+    makePos({
+      id: 'TRM-BENEFICIARY',
+      jobTitle: 'مدير تجربة المستفيدين',
+      department: 'تجربة المستفيدين',
+      mainDepartment: 'تجربة المستفيدين',
+      parentPositionId: 'TRM-CEO',
+    }),
+    makePos({
+      id: 'TRM-CEO',
+      jobTitle: 'الرئيس التنفيذي',
+      department: 'الإدارة التنفيذية',
+      mainDepartment: 'الإدارة التنفيذية',
+      parentPositionId: null,
+    }),
+  ];
+  const map = computeHierarchyMap(positions);
+  const ordered = sortDepartmentNamesTopDown({
+    names: ['تجربة المستفيدين', 'الإدارة التنفيذية'],
+    level: 'main',
+    entityDepartments: sampleDepts,
+    positions,
+    hierarchyMap: map,
+  });
+
+  assert.deepEqual(ordered, ['الإدارة التنفيذية', 'تجربة المستفيدين']);
 });

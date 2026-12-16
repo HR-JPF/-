@@ -13,7 +13,11 @@ export type SourceStatus = 'confirmed' | 'needs_confirmation' | 'not_provided';
 
 export type RoleScope = 'ADMIN_ALL' | 'HR_TRM' | 'HR_WTH' | 'VIEWER';
 
-export type DisplayMode = 'full-chart' | 'department-focus' | 'employee-list';
+export type DisplayMode =
+  | 'full-chart'
+  | 'department-focus'
+  | 'employee-list'
+  | 'levels-analytics';
 
 export type StatusFilter = 'ACTIVE_ALL' | EmploymentStatus | 'ARCHIVED';
 
@@ -22,6 +26,8 @@ export type AffiliationFilter = 'ALL' | '__UNASSIGNED__' | string;
 export type OrgLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type LevelFilter = 'ALL' | OrgLevel;
+
+export type ConnectorSide = 'bottom' | 'right' | 'left';
 
 export interface EntityDefinition {
   id: EntityId;
@@ -64,6 +70,7 @@ export interface RawPositionSeed {
   subDepartment?: string;
   employmentAffiliation?: string;
   orgLevel?: OrgLevel;
+  connectorSide?: ConnectorSide;
   parentPositionId: string | null;
   employmentStatus: EmploymentStatus;
   assignmentType?: AssignmentType;
@@ -80,6 +87,7 @@ export interface PositionRecord extends RawPositionSeed {
   subDepartment?: string;
   employmentAffiliation?: string;
   orgLevel?: OrgLevel;
+  connectorSide?: ConnectorSide;
 }
 
 export interface AuditLogEntry {
