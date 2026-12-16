@@ -6,6 +6,7 @@ import {
   EmploymentStatus,
   EntityId,
   JobTitleRecord,
+  OrgLevel,
   PersonRecord,
   PositionRecord,
 } from '../types/org';
@@ -16,14 +17,22 @@ import {
   resolveAutoParentPositionId,
   resolvePositionDepartments,
 } from '../utils/orgCatalogs';
+import {
+  clampOrgLevel,
+  ORG_LEVELS,
+  ORG_LEVEL_META,
+  PositionHierarchyInfo,
+} from '../utils/orgHierarchy';
 
 interface PositionModalProps {
   open: boolean;
   mode: 'add' | 'edit';
+  draftKind?: 'new' | 'clone' | 'subordinate';
   activeEntityId: EntityId;
   editingPosition: PositionRecord | null;
   cloneDraft: PositionDraft | null;
   allEntityPositions: PositionRecord[];
+  hierarchyMap: Map<string, PositionHierarchyInfo>;
   entityDepartments: DepartmentRecord[];
   jobTitles: JobTitleRecord[];
   affiliations: AffiliationRecord[];
@@ -41,6 +50,7 @@ interface PositionModalProps {
     employmentStatus: EmploymentStatus;
     assignmentType: AssignmentType;
     employmentAffiliation: string;
+    orgLevel?: OrgLevel;
     notes: string;
     reason: string;
   }) => void;
@@ -62,10 +72,12 @@ interface PositionModalProps {
 export const PositionModal: React.FC<PositionModalProps> = ({
   open,
   mode,
+  draftKind = 'new',
   activeEntityId,
   editingPosition,
   cloneDraft,
   allEntityPositions,
+  hierarchyMap,
   entityDepartments,
   jobTitles,
   affiliations,
@@ -93,6 +105,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
   const [employmentStatus, setEmploymentStatus] = useState<EmploymentStatus>('vacant');
   const [assignmentType, setAssignmentType] = useState<AssignmentType>('permanent');
   const [employmentAffiliation, setEmploymentAffiliation] = useState('');
+  const [orgLevelValue, setOrgLevelValue] = useState<string>('AUTO');
   const [notes, setNotes] = useState('');
   const [reason, setReason] = useState('');
 
@@ -129,16 +142,35 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
   }, [entityDepartments, selectedMainDeptObj]);
 
-  const reportingOptions = useMemo(
-    () =>
-      getDepartmentReportingOptions({
-        entityDepartments,
-        positions: allEntityPositions,
-        excludePositionId: mode === 'edit' ? editingPosition?.id : null,
-        currentParentId: parentPositionId || null,
-      }),
-    [entityDepartments, allEntityPositions, mode, editingPosition?.id, parentPositionId]
-  );
+  const reportingOptions = useMemo(() => {
+    const base = getDepartmentReportingOptions({
+      entityDepartments,
+      positions: allEntityPositions,
+      excludePositionId: mode === 'edit' ? editingPosition?.id : null,
+      currentParentId: parentPositionId || null,
+    });
+    return [...base].sort((a, b) => {
+      const rankA = hierarchyMap.get(a.positionId)?.sortRank ?? 999999;
+      const rankB = hierarchyMap.get(b.positionId)?.sortRank ?? 999999;
+      return rankA - rankB;
+    });
+  }, [entityDepartments, allEntityPositions, hierarchyMap, mode, editingPosition?.id, parentPositionId]);
+
+  const computedAutoLevel: OrgLevel = useMemo(() => {
+    if (!parentPositionId) return 1;
+    const parentLevel = hierarchyMap.get(parentPositionId)?.effectiveLevel ?? 1;
+    return clampOrgLevel(parentLevel + 1);
+  }, [parentPositionId, hierarchyMap]);
+
+  const previewHierarchyPath = useMemo(() => {
+    const parentInfo = parentPositionId ? hierarchyMap.get(parentPositionId) : null;
+    const parentChain = parentInfo ? parentInfo.pathTitles : [];
+    const currentLabel = jobTitle.trim() || 'المنصب الجديد';
+    return [...parentChain, currentLabel];
+  }, [parentPositionId, hierarchyMap, jobTitle]);
+
+  const previewEffectiveLevel: OrgLevel =
+    orgLevelValue === 'AUTO' ? computedAutoLevel : (Number(orgLevelValue) as OrgLevel);
 
   useEffect(() => {
     if (!open) return;
@@ -165,6 +197,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setEmploymentStatus('vacant');
       setAssignmentType(cloneDraft.assignmentType || 'permanent');
       setEmploymentAffiliation(cloneDraft.employmentAffiliation || '');
+      setOrgLevelValue(cloneDraft.orgLevel ? String(cloneDraft.orgLevel) : 'AUTO');
       setNotes(cloneDraft.notes || '');
     } else if (mode === 'add') {
       const defaultMain = mainDepartments[0]?.name || '';
@@ -187,6 +220,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setEmploymentStatus('vacant');
       setAssignmentType('permanent');
       setEmploymentAffiliation('');
+      setOrgLevelValue('AUTO');
       setNotes('');
     } else if (editingPosition) {
       const resolved = resolvePositionDepartments(editingPosition, entityDepartments);
@@ -199,11 +233,12 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       setEmploymentStatus(editingPosition.employmentStatus);
       setAssignmentType(editingPosition.assignmentType || 'permanent');
       setEmploymentAffiliation((editingPosition.employmentAffiliation || '').trim());
+      setOrgLevelValue(editingPosition.orgLevel ? String(editingPosition.orgLevel) : 'AUTO');
       setNotes(editingPosition.notes || '');
     }
     // Only re-initialize when opening or switching target position/clone draft
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mode, editingPosition?.id, cloneDraft?.id, activeEntityId]);
+  }, [open, mode, draftKind, editingPosition?.id, cloneDraft?.id, activeEntityId]);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -348,6 +383,8 @@ export const PositionModal: React.FC<PositionModalProps> = ({
     const cleanMain = mainDepartment.trim();
     const cleanSub = subDepartment.trim();
     const displayDept = cleanSub || cleanMain || 'الإدارة العامة';
+    const explicitOrgLevel: OrgLevel | undefined =
+      orgLevelValue === 'AUTO' ? undefined : (Number(orgLevelValue) as OrgLevel);
     onSubmit({
       mode,
       id: id.trim(),
@@ -360,6 +397,7 @@ export const PositionModal: React.FC<PositionModalProps> = ({
       employmentStatus,
       assignmentType,
       employmentAffiliation: employmentAffiliation.trim(),
+      orgLevel: explicitOrgLevel,
       notes: notes.trim(),
       reason: reason.trim() || 'تعديل إداري',
     });
@@ -388,15 +426,19 @@ export const PositionModal: React.FC<PositionModalProps> = ({
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
               {mode === 'add'
-                ? cloneDraft
+                ? draftKind === 'subordinate'
+                  ? 'إضافة منصب تابع في التسلسل الهرمي'
+                  : cloneDraft
                   ? 'نسخ بطاقة وظيفية جديدة'
                   : 'إضافة منصب وظيفي جديد'
                 : `تعديل المنصب: ${editingPosition?.jobTitle || ''}`}
             </h2>
             <p className="font-body text-body-sm text-on-surface-variant">
-              {cloneDraft
+              {draftKind === 'subordinate'
+                ? 'تم ربط هذا المنصب تلقائياً تحت الشخص الذي ضغطت منه مع تحديد المستوى التنظيمي التالي.'
+                : cloneDraft
                 ? 'تم نسخ بيانات البطاقة تلقائياً وترك خانة الموظف شاغرة لاختيار أو إضافة الموظف الجديد.'
-                : 'اختر الإدارة والمسمى الوظيفي من القوائم الموحدة مع الربط التلقائي بمدير الإدارة.'}
+                : 'اختر الإدارة والمسمى الوظيفي من القوائم الموحدة مع تحديد المستوى والتسلسل الهرمي.'}
             </p>
           </div>
           <button
@@ -412,6 +454,42 @@ export const PositionModal: React.FC<PositionModalProps> = ({
         </header>
 
         <div className="p-gutter-xl grid grid-cols-1 md:grid-cols-2 gap-gutter-md max-h-[70vh] overflow-y-auto">
+          {/* Live Hierarchy Path Preview */}
+          <div
+            id="pos-hierarchy-breadcrumb"
+            className="md:col-span-2 rounded-[8px] border border-border-subtle bg-surface-container-low px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 font-body text-body-sm text-on-surface-variant">
+              <span className="material-symbols-outlined text-title-md text-secondary shrink-0" aria-hidden="true">
+                account_tree
+              </span>
+              <span className="font-label text-label-sm text-on-surface">التسلسل الهرمي:</span>
+              {previewHierarchyPath.map((segment, idx) => (
+                <React.Fragment key={`${segment}-${idx}`}>
+                  {idx > 0 && (
+                    <span className="text-on-surface-variant/60" aria-hidden="true">
+                      ←
+                    </span>
+                  )}
+                  <span
+                    className={
+                      idx === previewHierarchyPath.length - 1
+                        ? 'font-label text-label-sm text-primary'
+                        : 'text-on-surface-variant'
+                    }
+                  >
+                    {segment}
+                  </span>
+                </React.Fragment>
+              ))}
+            </div>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-[6px] font-label text-label-sm shrink-0 ${ORG_LEVEL_META[previewEffectiveLevel].badgeClass}`}
+            >
+              {ORG_LEVEL_META[previewEffectiveLevel].shortLabel} — {ORG_LEVEL_META[previewEffectiveLevel].colorName}
+            </span>
+          </div>
+
           {/* Position ID */}
           <div>
             <label htmlFor="pos-id" className="block font-label text-label-sm text-on-surface mb-1">
@@ -616,10 +694,10 @@ export const PositionModal: React.FC<PositionModalProps> = ({
             )}
           </div>
 
-          {/* Reporting Parent (Departments & Leadership ONLY + Auto-linked) */}
-          <div className="md:col-span-2">
+          {/* Reporting Parent (Top-Down Ordered) */}
+          <div>
             <label htmlFor="pos-parent" className="block font-label text-label-sm text-on-surface mb-1">
-              التبعية الإدارية (المرجع — الإدارات والقيادات فقط)
+              التبعية الإدارية (المرجع في التسلسل الهرمي)
             </label>
             <select
               id="pos-parent"
@@ -630,18 +708,43 @@ export const PositionModal: React.FC<PositionModalProps> = ({
               }}
               className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
             >
-              <option value="">— منصب قيادي أعلى (بدون مرجع) —</option>
-              {reportingOptions.map((opt) => (
-                <option key={opt.positionId} value={opt.positionId}>
-                  {opt.label}
-                </option>
-              ))}
+              <option value="">— رأس الهرم (المستوى الأول) —</option>
+              {reportingOptions.map((opt) => {
+                const lvl = hierarchyMap.get(opt.positionId)?.effectiveLevel ?? 1;
+                return (
+                  <option key={opt.positionId} value={opt.positionId}>
+                    {`[م${lvl}] ${opt.label}`}
+                  </option>
+                );
+              })}
             </select>
             {autoLinkedHint && (
               <p className="mt-1 font-body text-label-sm text-secondary">
-                تم ضبط التبعية الإدارية تلقائياً على مدير الإدارة المختارة، ويمكنك تعديلها عند الحاجة.
+                تم ضبط التبعية الإدارية تلقائياً ويمكنك تعديلها عند الحاجة.
               </p>
             )}
+          </div>
+
+          {/* Organizational Level (1 through 6) */}
+          <div>
+            <label htmlFor="pos-org-level" className="block font-label text-label-sm text-on-surface mb-1">
+              المستوى التنظيمي (1 إلى 6)
+            </label>
+            <select
+              id="pos-org-level"
+              value={orgLevelValue}
+              onChange={(e) => setOrgLevelValue(e.target.value)}
+              className="w-full rounded-[8px] border border-border-subtle bg-surface-container-lowest font-body text-body-sm py-2 pr-3 pl-8"
+            >
+              <option value="AUTO">
+                {`تلقائي حسب الشجرة (${ORG_LEVEL_META[computedAutoLevel].shortLabel} — ${ORG_LEVEL_META[computedAutoLevel].colorName})`}
+              </option>
+              {ORG_LEVELS.map((lvl) => (
+                <option key={lvl} value={String(lvl)}>
+                  {ORG_LEVEL_META[lvl].label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Employee Dropdown + Inline Add Employee Button (Same as Persons Directory) */}

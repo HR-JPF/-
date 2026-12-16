@@ -513,6 +513,7 @@ export interface PositionDraft {
   employmentStatus: PositionRecord['employmentStatus'];
   assignmentType: PositionRecord['assignmentType'];
   employmentAffiliation: string;
+  orgLevel?: PositionRecord['orgLevel'];
   notes: string;
 }
 
@@ -536,6 +537,7 @@ export function buildClonedPositionDraft(
     employmentStatus: 'vacant',
     assignmentType: source.assignmentType || 'permanent',
     employmentAffiliation: (source.employmentAffiliation || '').trim(),
+    orgLevel: source.orgLevel,
     notes: source.notes || '',
   };
 }

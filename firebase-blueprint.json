@@ -250,6 +250,10 @@
           "maxLength": 80,
           "description": "Assigned employment affiliation or program (e.g., الجمعية، وثر، غراس، تمهير، تضافر، تدريب تعاوني) or empty string."
         },
+        "orgLevel": {
+          "type": "number",
+          "description": "Optional explicit organizational level (1 through 6), or 0 for automatic level calculation from hierarchy depth."
+        },
         "parentPositionId": {
           "type": "string",
           "maxLength": 64,

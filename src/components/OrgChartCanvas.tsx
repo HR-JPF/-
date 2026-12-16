@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CardOffset, DepartmentRecord, DisplayMode, PositionRecord } from '../types/org';
 import { resolvePositionDepartments } from '../utils/orgCatalogs';
+import {
+  ORG_LEVEL_META,
+  PositionHierarchyInfo,
+  sortPositionsTopDown,
+} from '../utils/orgHierarchy';
 
 interface OrgChartCanvasProps {
   displayMode: DisplayMode;
@@ -11,6 +16,7 @@ interface OrgChartCanvasProps {
   onChangeFocusDepartment: (dept: string) => void;
   onExitDeptFocus: () => void;
   filteredPositions: PositionRecord[];
+  hierarchyMap: Map<string, PositionHierarchyInfo>;
   collapsedIds: Set<string>;
   onToggleCollapse: (posId: string) => void;
   cardOffsets: Record<string, CardOffset>;
@@ -19,6 +25,7 @@ interface OrgChartCanvasProps {
   onDropReparent: (draggedId: string, targetId: string) => void;
   onEditPosition: (posId: string) => void;
   onClonePosition: (posId: string) => void;
+  onAddSubordinate: (parentPosId: string) => void;
   onOpenDepartmentTree: (deptName: string) => void;
   getPersonName: (personId: string | null) => string | null;
   getPersonPositions: (personId: string) => PositionRecord[];
@@ -46,6 +53,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   onChangeFocusDepartment,
   onExitDeptFocus,
   filteredPositions,
+  hierarchyMap,
   collapsedIds,
   onToggleCollapse,
   cardOffsets,
@@ -54,6 +62,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   onDropReparent,
   onEditPosition,
   onClonePosition,
+  onAddSubordinate,
   onOpenDepartmentTree,
   getPersonName,
   getPersonPositions,
@@ -81,11 +90,12 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
   const cardOffsetsRef = useRef(cardOffsets);
   cardOffsetsRef.current = cardOffsets;
 
-  // Build tree structure and edge list
+  // Build tree structure and edge list in strict top-down hierarchical order
   const { roots, childrenMap, edges } = useMemo(() => {
-    const visibleIds = new Set(filteredPositions.map((p) => p.id));
+    const ordered = sortPositionsTopDown(filteredPositions, hierarchyMap);
+    const visibleIds = new Set(ordered.map((p) => p.id));
     const map = new Map<string, PositionRecord[]>();
-    filteredPositions.forEach((p) => {
+    ordered.forEach((p) => {
       const pid = p.parentPositionId && visibleIds.has(p.parentPositionId) ? p.parentPositionId : '__ROOT__';
       const arr = map.get(pid) || [];
       arr.push(p);
@@ -106,7 +116,7 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     rootNodes.forEach(collectEdges);
 
     return { roots: rootNodes, childrenMap: map, edges: edgeList };
-  }, [filteredPositions, collapsedIds]);
+  }, [filteredPositions, hierarchyMap, collapsedIds]);
 
   const computeConnectors = useCallback(() => {
     const stage = stageRef.current;
@@ -319,6 +329,16 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
     const isDragging = draggingCardId === pos.id;
     const isDropTarget = dropTargetId === pos.id;
     const isCollapsed = collapsedIds.has(pos.id);
+    const hierarchyInfo = hierarchyMap.get(pos.id);
+    const effectiveLevel = hierarchyInfo?.effectiveLevel ?? 1;
+    const levelMeta = ORG_LEVEL_META[effectiveLevel];
+
+    // Status surface priority: vacant = soft red, acting = soft orange, otherwise official level palette
+    const cardSurfaceClass = isVacant
+      ? 'bg-[#FEF2F2] border-[#EF4444] border-2'
+      : isActing
+      ? 'bg-[#FFF4E5] border-[#F59E0B] border-2'
+      : `${levelMeta.cardTintClass} ${levelMeta.cardBorderClass}`;
 
     return (
       <article
@@ -328,6 +348,8 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
           else cardRefs.current.delete(pos.id);
         }}
         data-pos-id={pos.id}
+        data-org-level={effectiveLevel}
+        data-card-status={isVacant ? 'vacant' : isActing ? 'acting' : pos.employmentStatus}
         onPointerDown={(e) => handleCardPointerDown(e, pos)}
         onPointerMove={handleCardPointerMove}
         onPointerUp={handleCardPointerUp}
@@ -337,15 +359,21 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
             : undefined
         }
         className={[
-          'org-card min-w-[220px] max-w-[255px] bg-surface-container-lowest border rounded-lg p-gutter-md shadow-sm transition-shadow duration-150 hover:border-secondary relative text-right',
-          pos.parentPositionId === null ? 'border-primary border-2' : 'border-border-subtle',
+          'org-card min-w-[232px] max-w-[266px] border rounded-lg pt-[14px] px-gutter-md pb-gutter-md shadow-sm transition-shadow duration-150 hover:shadow-md relative text-right',
+          cardSurfaceClass,
           isDragging ? 'is-card-dragging' : '',
           isDropTarget ? 'is-drop-target' : '',
         ]
           .filter(Boolean)
           .join(' ')}
       >
-        {/* Header row: Drag Handle + Status Badges + Edit Button */}
+        {/* Top Level Color Stripe (Purple L1/L2, Olive-Teal L3, White/Border L4, Slate L5/L6) */}
+        <div
+          aria-hidden="true"
+          className={`absolute inset-x-0 top-0 h-[6px] rounded-t-[7px] ${levelMeta.topBarClass}`}
+        />
+
+        {/* Header row: Drag Handle + Level Badge + Status Badges + Quick Actions (+, Copy, Edit) */}
         <div className="flex flex-wrap items-center justify-between gap-1 mb-gutter-sm">
           <div className="flex flex-wrap items-center gap-1">
             <span
@@ -356,13 +384,20 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
               drag_indicator
             </span>
 
+            <span
+              title={levelMeta.label}
+              className={`inline-flex items-center px-1.5 py-0.5 rounded-[5px] font-label text-label-sm tabular-nums ${levelMeta.badgeClass}`}
+            >
+              {levelMeta.shortLabel}
+            </span>
+
             {isActing && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-acting-surface text-on-acting-surface font-label text-label-sm">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFEDD5] text-[#9A3412] border border-[#FDBA74] font-label text-label-sm">
                 مكلف
               </span>
             )}
             {isVacant ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-vacant-surface text-on-vacant-surface font-label text-label-sm">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] font-label text-label-sm">
                 شاغر
               </span>
             ) : pos.employmentStatus === 'active' ? (
@@ -390,6 +425,21 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
           </div>
 
           <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              data-add-subordinate={pos.id}
+              title="إضافة منصب تابع تحت هذا الشخص"
+              aria-label={`إضافة منصب تابع تحت ${pos.jobTitle}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddSubordinate(pos.id);
+              }}
+              className="w-7 h-7 inline-flex items-center justify-center rounded bg-secondary/10 text-secondary hover:bg-secondary hover:text-on-secondary transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                add
+              </span>
+            </button>
             <button
               type="button"
               title="نسخ البطاقة الوظيفية"
@@ -712,23 +762,32 @@ export const OrgChartCanvas: React.FC<OrgChartCanvasProps> = ({
           </button>
         </div>
 
-        {/* Legend */}
-        <div className="absolute bottom-5 right-5 z-10 hidden md:flex items-center gap-gutter-md bg-surface-container-lowest/95 border border-border-subtle rounded-lg px-gutter-md py-gutter-sm shadow-sm">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-full bg-acting-surface border border-on-acting-surface/30" />
-            <span className="font-label text-label-sm text-on-surface-variant">مكلف</span>
+        {/* Legend: Levels (1-6) + Status Highlights (Acting Orange / Vacant Red) */}
+        <div className="absolute bottom-5 right-5 z-10 hidden lg:flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface-container-lowest/95 border border-border-subtle rounded-lg px-gutter-md py-gutter-sm shadow-sm">
+          <div className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-[3px] bg-[#361D5C]" />
+            <span className="font-label text-label-sm text-on-surface-variant">م1/م2 موف</span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-full bg-vacant-surface border border-on-vacant-surface/30" />
-            <span className="font-label text-label-sm text-on-surface-variant">شاغر</span>
+          <div className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-[3px] bg-[#0E6B74]" />
+            <span className="font-label text-label-sm text-on-surface-variant">م3 زيتي</span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-full bg-unconfirmed-surface border border-on-unconfirmed-surface/30" />
-            <span className="font-label text-label-sm text-on-surface-variant">بحاجة لتأكيد</span>
+          <div className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-[3px] bg-white border border-[#94A3B8]" />
+            <span className="font-label text-label-sm text-on-surface-variant">م4 أبيض</span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-full bg-success-surface border border-on-success-surface/30" />
-            <span className="font-label text-label-sm text-on-surface-variant">نشط ومؤكد</span>
+          <div className="flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-[3px] bg-[#64748B]" />
+            <span className="font-label text-label-sm text-on-surface-variant">م5–م6</span>
+          </div>
+          <div className="w-px h-3.5 bg-border-subtle" />
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-sm bg-[#FFF4E5] border-2 border-[#F59E0B]" />
+            <span className="font-label text-label-sm text-[#9A3412]">مكلف</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-3 h-3 rounded-sm bg-[#FEF2F2] border-2 border-[#EF4444]" />
+            <span className="font-label text-label-sm text-[#991B1B]">شاغر</span>
           </div>
         </div>
       </div>

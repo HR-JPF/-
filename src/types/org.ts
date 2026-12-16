@@ -19,6 +19,10 @@ export type StatusFilter = 'ACTIVE_ALL' | EmploymentStatus | 'ARCHIVED';
 
 export type AffiliationFilter = 'ALL' | '__UNASSIGNED__' | string;
 
+export type OrgLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type LevelFilter = 'ALL' | OrgLevel;
+
 export interface EntityDefinition {
   id: EntityId;
   name: string;
@@ -59,6 +63,7 @@ export interface RawPositionSeed {
   mainDepartment?: string;
   subDepartment?: string;
   employmentAffiliation?: string;
+  orgLevel?: OrgLevel;
   parentPositionId: string | null;
   employmentStatus: EmploymentStatus;
   assignmentType?: AssignmentType;
@@ -74,6 +79,7 @@ export interface PositionRecord extends RawPositionSeed {
   mainDepartment?: string;
   subDepartment?: string;
   employmentAffiliation?: string;
+  orgLevel?: OrgLevel;
 }
 
 export interface AuditLogEntry {

@@ -33,6 +33,8 @@ import {
   EntityDefinition,
   EntityId,
   JobTitleRecord,
+  LevelFilter,
+  OrgLevel,
   PersonRecord,
   PositionRecord,
   RoleScope,
@@ -49,6 +51,12 @@ import {
   PositionDraft,
   resolvePositionDepartments,
 } from './utils/orgCatalogs';
+import {
+  buildSubordinateDraft,
+  computeHierarchyMap,
+  matchesLevelFilter,
+  sortPositionsTopDown,
+} from './utils/orgHierarchy';
 import {
   canEditEntity,
   clearEntityDirty,
@@ -169,6 +177,7 @@ export default function App() {
   const [activeEntityId, setActiveEntityId] = useState<EntityId>('TRM');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('full-chart');
   const [searchQuery, setSearchQuery] = useState('');
+  const [levelFilter, setLevelFilter] = useState<LevelFilter>('ALL');
   const [mainDepartmentFilter, setMainDepartmentFilter] = useState('ALL');
   const [subDepartmentFilter, setSubDepartmentFilter] = useState('ALL');
   const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>('ALL');
@@ -180,9 +189,10 @@ export default function App() {
   const [positionModalState, setPositionModalState] = useState<{
     open: boolean;
     mode: 'add' | 'edit';
+    draftKind: 'new' | 'clone' | 'subordinate';
     posId: string | null;
     cloneDraft: PositionDraft | null;
-  }>({ open: false, mode: 'add', posId: null, cloneDraft: null });
+  }>({ open: false, mode: 'add', draftKind: 'new', posId: null, cloneDraft: null });
   const [entityEditModalOpen, setEntityEditModalOpen] = useState(false);
   const [catalogsModalOpen, setCatalogsModalOpen] = useState(false);
   const [personsModalOpen, setPersonsModalOpen] = useState(false);
@@ -391,6 +401,12 @@ export default function App() {
     [store.positionsByEntity, activeEntityId]
   );
 
+  // Compute strict 6-level hierarchy metadata & top-down sort order for active entity
+  const activeHierarchyMap = useMemo(
+    () => computeHierarchyMap(activeEntityPositions.filter((p) => !p.archived)),
+    [activeEntityPositions]
+  );
+
   // Ordered Main Departments for cascading filter & focus view
   const activeMainDepartments = useMemo(() => {
     const ordered: string[] = [];
@@ -539,6 +555,7 @@ export default function App() {
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
+    levelFilter !== 'ALL' ||
     mainDepartmentFilter !== 'ALL' ||
     subDepartmentFilter !== 'ALL' ||
     affiliationFilter !== 'ALL' ||
@@ -546,6 +563,7 @@ export default function App() {
 
   const handleClearAllFilters = useCallback(() => {
     setSearchQuery('');
+    setLevelFilter('ALL');
     setMainDepartmentFilter('ALL');
     setSubDepartmentFilter('ALL');
     setAffiliationFilter('ALL');
@@ -558,7 +576,7 @@ export default function App() {
 
   const filteredPositions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return activeEntityPositions.filter((pos) => {
+    const matched = activeEntityPositions.filter((pos) => {
       if (statusFilter === 'ARCHIVED') {
         if (!pos.archived) return false;
       } else {
@@ -566,6 +584,10 @@ export default function App() {
         if (statusFilter !== 'ACTIVE_ALL' && pos.employmentStatus !== statusFilter) {
           return false;
         }
+      }
+
+      if (statusFilter !== 'ARCHIVED' && !matchesLevelFilter(pos.id, levelFilter, activeHierarchyMap)) {
+        return false;
       }
 
       const resolved = resolvePositionDepartments(pos, activeEntityDepartments);
@@ -609,10 +631,13 @@ export default function App() {
       }
       return true;
     });
+    return sortPositionsTopDown(matched, activeHierarchyMap);
   }, [
     activeEntityPositions,
     activeEntityDepartments,
+    activeHierarchyMap,
     statusFilter,
+    levelFilter,
     displayMode,
     resolvedFocusDepartment,
     mainDepartmentFilter,
@@ -656,6 +681,7 @@ export default function App() {
   // Handlers
   const handleSelectEntity = (eid: EntityId) => {
     setActiveEntityId(eid);
+    setLevelFilter('ALL');
     setMainDepartmentFilter('ALL');
     setSubDepartmentFilter('ALL');
     setAffiliationFilter('ALL');
@@ -861,12 +887,25 @@ export default function App() {
     }
   };
 
+  const handleLevelFilterChange = (nextLevel: LevelFilter) => {
+    setLevelFilter(nextLevel);
+    if (displayMode !== 'employee-list') {
+      setResetSignal((s) => s + 1);
+    }
+  };
+
   const handleOpenAddPosition = () => {
     if (!canEditActiveEntity()) {
       notifyEditBlocked();
       return;
     }
-    setPositionModalState({ open: true, mode: 'add', posId: null, cloneDraft: null });
+    setPositionModalState({
+      open: true,
+      mode: 'add',
+      draftKind: 'new',
+      posId: null,
+      cloneDraft: null,
+    });
   };
 
   const handleOpenEditPosition = (posId: string) => {
@@ -874,7 +913,13 @@ export default function App() {
       notifyEditBlocked();
       return;
     }
-    setPositionModalState({ open: true, mode: 'edit', posId, cloneDraft: null });
+    setPositionModalState({
+      open: true,
+      mode: 'edit',
+      draftKind: 'new',
+      posId,
+      cloneDraft: null,
+    });
   };
 
   const handleClonePosition = (posId: string) => {
@@ -893,6 +938,30 @@ export default function App() {
     setPositionModalState({
       open: true,
       mode: 'add',
+      draftKind: 'clone',
+      posId: null,
+      cloneDraft: draft,
+    });
+  };
+
+  const handleAddSubordinate = (parentPosId: string) => {
+    if (!canEditActiveEntity()) {
+      notifyEditBlocked();
+      return;
+    }
+    const parent = activeEntityPositions.find((p) => p.id === parentPosId);
+    if (!parent) return;
+    const draft = buildSubordinateDraft({
+      parent,
+      allEntityPositions: activeEntityPositions,
+      entityDepartments: activeEntityDepartments,
+      entityId: activeEntityId,
+      hierarchyMap: activeHierarchyMap,
+    });
+    setPositionModalState({
+      open: true,
+      mode: 'add',
+      draftKind: 'subordinate',
       posId: null,
       cloneDraft: draft,
     });
@@ -910,6 +979,7 @@ export default function App() {
     employmentStatus: EmploymentStatus;
     assignmentType: AssignmentType;
     employmentAffiliation: string;
+    orgLevel?: OrgLevel;
     notes: string;
     reason: string;
   }) => {
@@ -928,6 +998,7 @@ export default function App() {
         mainDepartment: data.mainDepartment,
         subDepartment: data.subDepartment,
         employmentAffiliation: data.employmentAffiliation || undefined,
+        orgLevel: data.orgLevel,
         parentPositionId: data.parentPositionId,
         employmentStatus: data.employmentStatus,
         assignmentType: data.assignmentType,
@@ -935,10 +1006,16 @@ export default function App() {
         sourceStatus: 'confirmed',
         archived: false,
       };
+      const opLabel =
+        positionModalState.draftKind === 'subordinate'
+          ? 'إضافة منصب تابع في التسلسل الهرمي'
+          : positionModalState.draftKind === 'clone'
+          ? 'نسخ وإضافة بطاقة وظيفية'
+          : 'إضافة منصب';
       setStore((prev) => {
         const { logs, timestamp } = createAuditEntry(
           prev.auditLogs,
-          positionModalState.cloneDraft ? 'نسخ وإضافة بطاقة وظيفية' : 'إضافة منصب',
+          opLabel,
           data.id,
           null,
           newPos,
@@ -966,6 +1043,7 @@ export default function App() {
         mainDepartment: data.mainDepartment,
         subDepartment: data.subDepartment,
         employmentAffiliation: data.employmentAffiliation || undefined,
+        orgLevel: data.orgLevel,
         jobTitle: data.jobTitle,
         parentPositionId: data.parentPositionId,
         personId: data.personId,
@@ -998,7 +1076,13 @@ export default function App() {
       setDirtyEntities((prev) => markEntityDirty(prev, activeEntityId));
       showToast('تم تحديث المنصب — اضغط "حفظ تعديلات الشجرة" لاعتماد الحفظ.');
     }
-    setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null });
+    setPositionModalState({
+      open: false,
+      mode: 'add',
+      draftKind: 'new',
+      posId: null,
+      cloneDraft: null,
+    });
   };
 
   const handleDetachEmployee = (posId: string, reason: string) => {
@@ -1032,7 +1116,13 @@ export default function App() {
         lastUpdated: timestamp,
       };
     });
-    setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null });
+    setPositionModalState({
+      open: false,
+      mode: 'add',
+      draftKind: 'new',
+      posId: null,
+      cloneDraft: null,
+    });
     setDirtyEntities((prev) => markEntityDirty(prev, activeEntityId));
     showToast('تم فصل الموظف عن المنصب دون حذف ملفه الشخصي.');
   };
@@ -1061,7 +1151,13 @@ export default function App() {
         lastUpdated: timestamp,
       };
     });
-    setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null });
+    setPositionModalState({
+      open: false,
+      mode: 'add',
+      draftKind: 'new',
+      posId: null,
+      cloneDraft: null,
+    });
     setDirtyEntities((prev) => markEntityDirty(prev, activeEntityId));
     showToast('تمت أرشفة المنصب ويمكن استعادته من تصفية المؤرشف.');
   };
@@ -1097,7 +1193,13 @@ export default function App() {
         lastUpdated: timestamp,
       };
     });
-    setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null });
+    setPositionModalState({
+      open: false,
+      mode: 'add',
+      draftKind: 'new',
+      posId: null,
+      cloneDraft: null,
+    });
     setDirtyEntities((prev) => markEntityDirty(prev, activeEntityId));
     showToast('تم حذف المنصب مع الاحتفاظ بملفات الأشخاص وسجل التدقيق.');
   };
@@ -1721,6 +1823,8 @@ export default function App() {
         <Toolbar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          levelFilter={levelFilter}
+          onLevelFilterChange={handleLevelFilterChange}
           mainDepartmentFilter={mainDepartmentFilter}
           mainDepartments={activeMainDepartments}
           onMainDepartmentFilterChange={handleMainDepartmentFilterChange}
@@ -1757,9 +1861,11 @@ export default function App() {
             filteredPositions={filteredPositions}
             allEntityPositions={activeEntityPositions}
             entityDepartments={activeEntityDepartments}
+            hierarchyMap={activeHierarchyMap}
             getPersonName={getPersonName}
             onEditPosition={handleOpenEditPosition}
             onClonePosition={handleClonePosition}
+            onAddSubordinate={handleAddSubordinate}
             onRestorePosition={handleRestorePosition}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={handleClearAllFilters}
@@ -1779,6 +1885,7 @@ export default function App() {
               setResetSignal((s) => s + 1);
             }}
             filteredPositions={filteredPositions}
+            hierarchyMap={activeHierarchyMap}
             collapsedIds={activeCollapsedIds}
             onToggleCollapse={(posId) => {
               setStore((prev) => {
@@ -1823,6 +1930,7 @@ export default function App() {
             onDropReparent={handleDropReparent}
             onEditPosition={handleOpenEditPosition}
             onClonePosition={handleClonePosition}
+            onAddSubordinate={handleAddSubordinate}
             onOpenDepartmentTree={handleOpenDepartmentTree}
             getPersonName={getPersonName}
             getPersonPositions={getPersonPositions}
@@ -1836,16 +1944,24 @@ export default function App() {
       <PositionModal
         open={positionModalState.open}
         mode={positionModalState.mode}
+        draftKind={positionModalState.draftKind}
         activeEntityId={activeEntityId}
         editingPosition={editingPosition}
         cloneDraft={positionModalState.cloneDraft}
         allEntityPositions={activeEntityPositions}
+        hierarchyMap={activeHierarchyMap}
         entityDepartments={activeEntityDepartments}
         jobTitles={store.jobTitles}
         affiliations={store.affiliations}
         persons={store.persons}
         onClose={() =>
-          setPositionModalState({ open: false, mode: 'add', posId: null, cloneDraft: null })
+          setPositionModalState({
+            open: false,
+            mode: 'add',
+            draftKind: 'new',
+            posId: null,
+            cloneDraft: null,
+          })
         }
         onSubmit={handleSavePosition}
         onClonePosition={handleClonePosition}
@@ -1865,6 +1981,7 @@ export default function App() {
         jobTitles={store.jobTitles}
         affiliations={store.affiliations}
         positions={activeEntityPositions}
+        hierarchyMap={activeHierarchyMap}
         onAddDepartment={handleAddDepartment}
         onUpdateDepartment={handleUpdateDepartment}
         onDeleteDepartment={handleDeleteDepartment}

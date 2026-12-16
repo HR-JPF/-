@@ -8,6 +8,7 @@ import {
   EntityDefinition,
   EntityId,
   JobTitleRecord,
+  OrgLevel,
   PersonRecord,
   PositionRecord,
   SourceStatus,
@@ -313,6 +314,7 @@ export interface FirestorePositionPayload {
   mainDepartment: string;
   subDepartment: string;
   employmentAffiliation: string;
+  orgLevel: number;
   parentPositionId: string;
   employmentStatus: EmploymentStatus;
   assignmentType: AssignmentType;
@@ -364,6 +366,14 @@ export function buildPositionPayload(
     truncateString(pos.department || cleanSub || cleanMain || 'الإدارة العامة', 120) ||
     'الإدارة العامة';
 
+  const normalizedOrgLevel =
+    typeof pos.orgLevel === 'number' &&
+    Number.isFinite(pos.orgLevel) &&
+    pos.orgLevel >= 1 &&
+    pos.orgLevel <= 6
+      ? Math.round(pos.orgLevel)
+      : 0;
+
   return {
     id: cleanId,
     entityId,
@@ -374,6 +384,7 @@ export function buildPositionPayload(
     mainDepartment: cleanMain,
     subDepartment: cleanSub,
     employmentAffiliation: truncateString(pos.employmentAffiliation || '', 80),
+    orgLevel: normalizedOrgLevel,
     parentPositionId: cleanParentId,
     employmentStatus,
     assignmentType,
@@ -483,6 +494,12 @@ export function hydratePositionFromFirestore(
     typeof data.subDepartment === 'string' ? data.subDepartment.trim() : '';
   const employmentAffiliation =
     typeof data.employmentAffiliation === 'string' ? data.employmentAffiliation.trim() : '';
+  const rawOrgLevel =
+    typeof data.orgLevel === 'number' && Number.isFinite(data.orgLevel)
+      ? Math.round(data.orgLevel)
+      : 0;
+  const orgLevel: OrgLevel | undefined =
+    rawOrgLevel >= 1 && rawOrgLevel <= 6 ? (rawOrgLevel as OrgLevel) : undefined;
 
   const position: PositionRecord = {
     id: String(data.id || ''),
@@ -498,6 +515,7 @@ export function hydratePositionFromFirestore(
     mainDepartment: mainDepartment || undefined,
     subDepartment: subDepartment || undefined,
     employmentAffiliation: employmentAffiliation || undefined,
+    orgLevel,
     parentPositionId:
       typeof data.parentPositionId === 'string' && data.parentPositionId.trim()
         ? data.parentPositionId

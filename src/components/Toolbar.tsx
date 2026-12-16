@@ -1,10 +1,19 @@
 import React from 'react';
-import { AffiliationFilter, DisplayMode, StatusFilter } from '../types/org';
+import {
+  AffiliationFilter,
+  DisplayMode,
+  LevelFilter,
+  OrgLevel,
+  StatusFilter,
+} from '../types/org';
 import { UNASSIGNED_AFFILIATION } from '../utils/orgCatalogs';
+import { ORG_LEVELS, ORG_LEVEL_META } from '../utils/orgHierarchy';
 
 interface ToolbarProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
+  levelFilter: LevelFilter;
+  onLevelFilterChange: (level: LevelFilter) => void;
   mainDepartmentFilter: string;
   mainDepartments: string[];
   onMainDepartmentFilterChange: (dept: string) => void;
@@ -30,6 +39,8 @@ interface ToolbarProps {
 export const Toolbar: React.FC<ToolbarProps> = ({
   searchQuery,
   onSearchChange,
+  levelFilter,
+  onLevelFilterChange,
   mainDepartmentFilter,
   mainDepartments,
   onMainDepartmentFilterChange,
@@ -63,9 +74,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       className="bg-surface-container-low border-b border-border-subtle"
     >
       <div className="max-w-[1600px] mx-auto px-gutter-md xl:px-gutter-lg py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5">
-        {/* Search & Cascading Filters */}
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 flex-1 min-w-0">
-          <div className="relative w-32 xl:w-36 shrink-0">
+        {/* Search & Cascading Top-Down Filters */}
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1 flex-1 min-w-0">
+          <div className="relative w-28 xl:w-32 shrink-0">
             <span
               className="material-symbols-outlined text-title-md text-on-surface-variant absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -77,17 +88,35 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="بحث بالاسم أو الرمز..."
+              placeholder="بحث..."
               className="w-full pr-7 pl-2 py-1.5 rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary"
             />
           </div>
+
+          <select
+            id="level-filter"
+            aria-label="تصفية حسب المستوى التنظيمي"
+            value={levelFilter === 'ALL' ? 'ALL' : String(levelFilter)}
+            onChange={(e) => {
+              const val = e.target.value;
+              onLevelFilterChange(val === 'ALL' ? 'ALL' : (Number(val) as OrgLevel));
+            }}
+            className="max-w-[94px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+          >
+            <option value="ALL">كل المستويات</option>
+            {ORG_LEVELS.map((lvl) => (
+              <option key={lvl} value={String(lvl)}>
+                {`${ORG_LEVEL_META[lvl].shortLabel} — ${ORG_LEVEL_META[lvl].colorName}`}
+              </option>
+            ))}
+          </select>
 
           <select
             id="main-department-filter"
             aria-label="تصفية حسب الإدارة الرئيسية"
             value={mainDepartmentFilter}
             onChange={(e) => onMainDepartmentFilterChange(e.target.value)}
-            className="max-w-[122px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+            className="max-w-[114px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ALL">كل الإدارات الرئيسية</option>
             {mainDepartments.map((d) => (
@@ -103,7 +132,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             value={subDepartmentFilter}
             disabled={subDepartments.length === 0}
             onChange={(e) => onSubDepartmentFilterChange(e.target.value)}
-            className="max-w-[106px] rounded-[8px] border border-border-subtle bg-surface-container-lowest disabled:bg-surface-container disabled:text-on-surface-variant/60 text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+            className="max-w-[96px] rounded-[8px] border border-border-subtle bg-surface-container-lowest disabled:bg-surface-container disabled:text-on-surface-variant/60 text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ALL">
               {subDepartments.length === 0 ? 'لا توجد فروع' : 'كل الفروع'}
@@ -120,7 +149,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             aria-label="تصفية حسب جهة التوظيف"
             value={affiliationFilter}
             onChange={(e) => onAffiliationFilterChange(e.target.value as AffiliationFilter)}
-            className="max-w-[116px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+            className="max-w-[104px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ALL">كل جهات التوظيف</option>
             {affiliationOptions.map((affName) => (
@@ -136,7 +165,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             aria-label="تصفية حسب الحالة"
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value as StatusFilter)}
-            className="max-w-[110px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
+            className="max-w-[100px] rounded-[8px] border border-border-subtle bg-surface-container-lowest text-on-surface font-body text-label-sm py-1.5 pr-2 pl-5 focus:outline-none focus:border-secondary focus:ring-1 focus:ring-secondary cursor-pointer truncate shrink-0"
           >
             <option value="ACTIVE_ALL">جميع الحالات</option>
             <option value="acting">مكلف فقط</option>
@@ -148,7 +177,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </div>
 
         {/* Display Modes & CRUD Actions */}
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-1 shrink-0">
           {/* Display Mode Switcher */}
           <div
             role="tablist"

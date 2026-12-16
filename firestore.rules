@@ -97,7 +97,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'entityId', 'personId', 'employeeName', 'jobTitle', 'department',
-          'mainDepartment', 'subDepartment', 'employmentAffiliation',
+          'mainDepartment', 'subDepartment', 'employmentAffiliation', 'orgLevel',
           'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus',
           'notes', 'archived', 'offsetX', 'offsetY', 'isPublic', 'updatedAt', 'updatedBy'
         ])
@@ -111,6 +111,7 @@ service cloud.firestore {
         && data.mainDepartment is string && data.mainDepartment.size() <= 120
         && data.subDepartment is string && data.subDepartment.size() <= 120
         && (!('employmentAffiliation' in data) || (data.employmentAffiliation is string && data.employmentAffiliation.size() <= 80))
+        && (!('orgLevel' in data) || (data.orgLevel is number && data.orgLevel >= 0 && data.orgLevel <= 6))
         && data.parentPositionId is string && data.parentPositionId.size() <= 64 && (data.parentPositionId == '' || isValidId(data.parentPositionId))
         && data.employmentStatus is string && data.employmentStatus in ['active', 'acting', 'vacant', 'unconfirmed', 'temporarily_suspended']
         && data.assignmentType is string && data.assignmentType in ['permanent', 'acting', 'delegated', 'temporary']
@@ -215,7 +216,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/entities/$(entityId))
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'personId', 'employeeName', 'jobTitle', 'department', 'mainDepartment', 'subDepartment',
-            'employmentAffiliation',
+            'employmentAffiliation', 'orgLevel',
             'parentPositionId', 'employmentStatus', 'assignmentType', 'sourceStatus', 'notes', 'archived',
             'offsetX', 'offsetY', 'updatedAt', 'updatedBy'
           ]);

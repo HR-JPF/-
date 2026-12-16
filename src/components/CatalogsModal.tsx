@@ -6,6 +6,10 @@ import {
   JobTitleRecord,
   PositionRecord,
 } from '../types/org';
+import {
+  PositionHierarchyInfo,
+  sortPositionsTopDown,
+} from '../utils/orgHierarchy';
 
 interface CatalogsModalProps {
   open: boolean;
@@ -14,6 +18,7 @@ interface CatalogsModalProps {
   jobTitles: JobTitleRecord[];
   affiliations: AffiliationRecord[];
   positions: PositionRecord[];
+  hierarchyMap: Map<string, PositionHierarchyInfo>;
   onAddDepartment: (input: {
     name: string;
     level: 'main' | 'sub';
@@ -38,6 +43,7 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
   jobTitles,
   affiliations,
   positions,
+  hierarchyMap,
   onAddDepartment,
   onUpdateDepartment,
   onDeleteDepartment,
@@ -82,9 +88,18 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
   );
 
   const activePositions = useMemo(
-    () => positions.filter((p) => !p.archived),
-    [positions]
+    () =>
+      sortPositionsTopDown(
+        positions.filter((p) => !p.archived),
+        hierarchyMap
+      ),
+    [positions, hierarchyMap]
   );
+
+  const formatPositionOption = (p: PositionRecord) => {
+    const lvl = hierarchyMap.get(p.id)?.effectiveLevel ?? 1;
+    return `[م${lvl}] ${p.jobTitle}`;
+  };
 
   useEffect(() => {
     if (open && !newSubParentId && mainDepartments.length > 0) {
@@ -303,7 +318,7 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
                   <option value="">— يحدد لاحقاً —</option>
                   {activePositions.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.jobTitle} ({p.id})
+                      {formatPositionOption(p)} ({p.id})
                     </option>
                   ))}
                 </select>
@@ -354,7 +369,7 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
                             <option value="">— غير مرتبط —</option>
                             {activePositions.map((p) => (
                               <option key={p.id} value={p.id}>
-                                {p.jobTitle}
+                                {formatPositionOption(p)}
                               </option>
                             ))}
                           </select>
@@ -446,7 +461,7 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
                   <option value="">— يتبع مدير الإدارة الرئيسية —</option>
                   {activePositions.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.jobTitle}
+                      {formatPositionOption(p)}
                     </option>
                   ))}
                 </select>
@@ -496,7 +511,7 @@ export const CatalogsModal: React.FC<CatalogsModalProps> = ({
                           <option value="">— يتبع مدير الإدارة الرئيسية —</option>
                           {activePositions.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.jobTitle}
+                              {formatPositionOption(p)}
                             </option>
                           ))}
                         </select>
